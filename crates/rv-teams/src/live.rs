@@ -5,13 +5,14 @@
 //! calling registration on the chat socket's path silences its chat pushes.
 //! One actor owns each socket; the handle only sends commands.
 
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
@@ -29,8 +30,23 @@ const SILENCE_MAX: Duration = Duration::from_secs(100);
 const REGISTER_AGAIN: Duration = Duration::from_secs(40 * 60);
 const REGISTRATION_TTL: u64 = 3600;
 /// How long the calls socket waits before connecting again on its own after a
-/// loss; the chat socket's losses are the session's to retry.
-const CALLS_RETRY: Duration = Duration::from_secs(20);
+/// loss, each up to a fifth longer and the first one anything up to itself;
+/// the chat socket's losses are the session's to retry.
+const CALLS_RETRY: [Duration; 6] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
+/// How long the calls socket holds before its next loss counts as a first one.
+const CALLS_STEADY: Duration = Duration::from_secs(60);
+/// How long calls may be out of reach before it is said.
+const UNREACHED: Duration = Duration::from_secs(30);
+/// How long before its end a calls socket is replaced.
+const HANDOVER: Duration = Duration::from_secs(60);
+const RETIRING: Duration = Duration::from_secs(1);
 /// How often an endpoint kept online says it is active again; Teams' web app
 /// reports on user input, Unified Presence turning an endpoint Away after ~5 min.
 const ACTIVITY_EVERY: Duration = Duration::from_secs(150);
@@ -78,6 +94,8 @@ pub const PRESENCE_EVENT: &str = "TeamsPresence";
 /// The chat registration made on this socket: `{trouterUri, registration}`,
 /// where presence subscriptions point.
 pub const REGISTERED_EVENT: &str = "TeamsRegistered";
+/// Whether calls stopped reaching this account: a boolean.
+pub const CALLS_LOST_EVENT: &str = "TeamsCallsLost";
 
 enum Command {
     Open,
@@ -93,6 +111,7 @@ pub struct LiveHandle {
 }
 
 impl LiveHandle {
+    /// Opens what is closed, at once whatever either socket was waiting for.
     pub fn open(&self) {
         let _ = self.commands.send(Command::Open);
         let _ = self.calls.send(Command::Open);
@@ -117,8 +136,12 @@ pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEv
     let (calls, calls_rx) = mpsc::unbounded_channel();
     let (events, events_rx) = mpsc::unbounded_channel();
     let keep_online = Arc::new(AtomicBool::new(true));
+    let (reached, reach) = watch::channel(true);
+    tokio::spawn(tell_reach(reach, events.clone()));
+    let reached = Arc::new(reached);
     let actor = |role| Actor {
         role,
+        reached: reached.clone(),
         tokens: tokens.clone(),
         events: events.clone(),
         keep_online: keep_online.clone(),
@@ -127,6 +150,64 @@ pub fn spawn(tokens: Arc<Tokens>) -> (LiveHandle, mpsc::UnboundedReceiver<LiveEv
     tokio::spawn(actor(Role::Chat).run(rx));
     tokio::spawn(actor(Role::Calls).run(calls_rx));
     (LiveHandle { commands, calls, keep_online }, events_rx)
+}
+
+/// Says when calls have been out of reach for [`UNREACHED`], then when they are back.
+async fn tell_reach(mut reached: watch::Receiver<bool>, events: mpsc::UnboundedSender<LiveEvent>) {
+    let mut lost = false;
+    loop {
+        let up = *reached.borrow_and_update();
+        if up == lost {
+            if !up {
+                match tokio::time::timeout(UNREACHED, reached.changed()).await {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(_)) => return,
+                    Err(_) => {}
+                }
+            }
+            lost = !up;
+            let (name, data) = (CALLS_LOST_EVENT.to_owned(), Value::Bool(lost));
+            let _ = events.send(LiveEvent::Event { name, data, broadcast: Value::Null });
+        }
+        if reached.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// How long to wait before the calls socket's next attempt.
+#[derive(Default)]
+struct Backoff {
+    failures: usize,
+    since: Option<Instant>,
+}
+
+impl Backoff {
+    fn registered(&mut self, now: Instant) {
+        self.since = Some(now);
+    }
+
+    /// The wait after a loss or a failed attempt, `jitter` between 0 and 1.
+    fn lost(&mut self, now: Instant, jitter: f64) -> Duration {
+        if self.since.take().is_some_and(|since| now.saturating_duration_since(since) >= CALLS_STEADY) {
+            self.failures = 0;
+        }
+        let wait = CALLS_RETRY[self.failures.min(CALLS_RETRY.len() - 1)];
+        self.failures += 1;
+        if self.failures == 1 { wait.mul_f64(jitter) } else { wait.mul_f64(1. + jitter / 5.) }
+    }
+}
+
+async fn at(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn jitter() -> f64 {
+    let mut b = [0u8; 1];
+    getrandom::fill(&mut b).map_or(1., |()| f64::from(b[0]) / 255.)
 }
 
 /// A fresh version-4 UUID naming this connection's endpoint.
@@ -238,10 +319,26 @@ impl Place {
             .map_or(REGISTRATION_TTL, |end| end.saturating_duration_since(Instant::now()).as_secs())
             .min(REGISTRATION_TTL)
     }
+
+    /// When the socket taking over from this one is opened.
+    fn handover(&self) -> Option<Instant> {
+        let end = self.expires?;
+        end.checked_sub(HANDOVER.min(end.saturating_duration_since(Instant::now()) / 2))
+    }
+}
+
+/// What one look at the socket leaves to do.
+enum Step {
+    Go,
+    Lost,
+    /// The socket taking over, `None` when it could not be opened.
+    Next(Option<Socket>),
 }
 
 struct Actor {
     role: Role,
+    /// Whether calls reach this account, or are not wanted.
+    reached: Arc<watch::Sender<bool>>,
     tokens: Arc<Tokens>,
     events: mpsc::UnboundedSender<LiveEvent>,
     keep_online: Arc<AtomicBool>,
@@ -260,22 +357,31 @@ impl Actor {
         }
     }
 
+    fn reach(&self, up: bool) {
+        if self.role == Role::Calls {
+            self.reached.send_if_modified(|was| std::mem::replace(was, up) != up);
+        }
+    }
+
     async fn run(self, mut commands: mpsc::UnboundedReceiver<Command>) {
         let mut wanted = false;
+        let mut backoff = Backoff::default();
         loop {
             if !wanted {
                 match commands.recv().await {
                     None => return,
                     Some(Command::Open) => wanted = true,
-                    Some(Command::Close) | Some(Command::Activity) => continue,
+                    Some(Command::Close | Command::Activity) => continue,
                 }
             }
             self.emit_state(LiveEvent::State(State::Connecting));
+            self.reach(false);
             let ended = match self.connect().await {
-                Some(socket) => self.serve(socket, &mut commands).await,
+                Some(socket) => self.serve(socket, &mut commands, &mut backoff).await,
                 None => Ended::Lost,
             };
             self.emit_state(LiveEvent::State(State::Closed));
+            self.reach(matches!(ended, Ended::Dropped | Ended::Closed));
             match ended {
                 Ended::Dropped => return,
                 Ended::Closed => wanted = false,
@@ -285,7 +391,7 @@ impl Actor {
                 }
                 Ended::Slept => {}
                 Ended::Lost => {
-                    let pause = tokio::time::sleep(CALLS_RETRY);
+                    let pause = tokio::time::sleep(backoff.lost(Instant::now(), jitter()));
                     tokio::pin!(pause);
                     loop {
                         tokio::select! {
@@ -293,10 +399,12 @@ impl Actor {
                             command = commands.recv() => match command {
                                 None => return,
                                 Some(Command::Close) => {
+                                    self.reach(true);
                                     wanted = false;
                                     break;
                                 }
-                                Some(_) => {}
+                                Some(Command::Open) => break,
+                                Some(Command::Activity) => {}
                             },
                         }
                     }
@@ -473,12 +581,34 @@ impl Actor {
         }
     }
 
-    async fn serve(&self, mut socket: Socket, commands: &mut mpsc::UnboundedReceiver<Command>) -> Ended {
+    /// A socket registered in the place of the one still open.
+    async fn successor(&self) -> Option<Socket> {
+        let socket = self.connect().await?;
+        self.register(&socket.place).await.ok().map(|()| socket)
+    }
+
+    /// Takes what the replaced socket already brought, then closes it.
+    async fn retire(&self, mut socket: Socket) {
+        let until = Instant::now() + RETIRING;
+        while let Ok(Some(Ok(WsMessage::Text(text)))) = tokio::time::timeout_at(until, socket.stream.next()).await {
+            self.frame(&mut socket.sink, text.as_str()).await;
+        }
+        let _ = socket.sink.close().await;
+    }
+
+    async fn serve(
+        &self,
+        mut socket: Socket,
+        commands: &mut mpsc::UnboundedReceiver<Command>,
+        backoff: &mut Backoff,
+    ) -> Ended {
         if self.register(&socket.place).await.is_err() {
             return Ended::Lost;
         }
         self.emit_state(LiveEvent::State(State::Authenticated));
         self.emit_state(LiveEvent::Authenticated);
+        self.reach(true);
+        backoff.registered(Instant::now());
         if !self.report_activity(&mut socket.sink).await {
             return Ended::Lost;
         }
@@ -489,8 +619,11 @@ impl Actor {
         let mut clocks = Clocks::now();
         let renewal = self.keep_registered(socket.place.clone());
         tokio::pin!(renewal);
+        let mut handover = socket.place.handover().filter(|_| self.role == Role::Calls);
+        let mut successor: Option<Pin<Box<dyn Future<Output = Option<Socket>> + Send + '_>>> = None;
+        let mut gone = false;
         loop {
-            tokio::select! {
+            let step = tokio::select! {
                 command = commands.recv() => match command {
                     None => {
                         let _ = socket.sink.close().await;
@@ -500,46 +633,77 @@ impl Actor {
                         let _ = socket.sink.close().await;
                         return Ended::Closed;
                     }
-                    Some(Command::Open) => {}
-                    Some(Command::Activity) => {
-                        if !self.report_activity(&mut socket.sink).await {
-                            return Ended::Lost;
-                        }
-                    }
+                    Some(Command::Open) => Step::Go,
+                    Some(Command::Activity) if gone || self.report_activity(&mut socket.sink).await => Step::Go,
+                    Some(Command::Activity) => Step::Lost,
                 },
-                frame = socket.stream.next() => {
-                    let text = match frame {
-                        Some(Ok(WsMessage::Text(text))) => text,
-                        Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => return Ended::Lost,
-                        Some(Ok(_)) => continue,
-                    };
-                    last_traffic = Instant::now();
-                    if !self.frame(&mut socket.sink, text.as_str()).await {
-                        return Ended::Lost;
+                frame = socket.stream.next(), if !gone => match frame {
+                    Some(Ok(WsMessage::Text(text))) => {
+                        last_traffic = Instant::now();
+                        if self.frame(&mut socket.sink, text.as_str()).await { Step::Go } else { Step::Lost }
+                    }
+                    Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => Step::Lost,
+                    Some(Ok(_)) => Step::Go,
+                },
+                _ = check.tick(), if !gone => {
+                    let silent = last_traffic.elapsed() > SILENCE_MAX;
+                    if silent || socket.sink.send(WsMessage::text(frames::HEARTBEAT)).await.is_err() {
+                        Step::Lost
+                    } else {
+                        Step::Go
                     }
                 }
-                _ = check.tick() => {
-                    if last_traffic.elapsed() > SILENCE_MAX {
-                        return Ended::Lost;
-                    }
-                    if socket.sink.send(WsMessage::text(frames::HEARTBEAT)).await.is_err() {
-                        return Ended::Lost;
-                    }
-                }
-                _ = activity.tick() => {
+                _ = activity.tick(), if !gone => {
                     if self.keep_online.load(Ordering::SeqCst) && !self.report_activity(&mut socket.sink).await {
-                        return Ended::Lost;
+                        Step::Lost
+                    } else {
+                        Step::Go
                     }
                 }
-                _ = async { if let Some(end) = socket.place.expires { tokio::time::sleep_until(end).await; }
-                    else { std::future::pending::<()>().await; } } => return Ended::Lost,
-                _ = &mut renewal => return Ended::Lost,
+                _ = at(socket.place.expires), if !gone => Step::Lost,
+                // Renewed while its successor registers, the old address could be the one kept.
+                _ = &mut renewal, if successor.is_none() => Step::Lost,
+                _ = at(handover), if successor.is_none() => {
+                    successor = Some(Box::pin(self.successor()));
+                    Step::Go
+                }
+                next = async {
+                    match successor.as_mut() {
+                        Some(next) => next.await,
+                        None => std::future::pending().await,
+                    }
+                } => Step::Next(next),
                 _ = wake.tick() => {
                     let now = Clocks::now();
                     if clocks.slept(&now) {
                         return Ended::Slept;
                     }
                     clocks = now;
+                    Step::Go
+                }
+            };
+            match step {
+                Step::Go => {}
+                Step::Lost if successor.is_some() => {
+                    gone = true;
+                    self.reach(false);
+                }
+                Step::Lost => return Ended::Lost,
+                Step::Next(None) if gone => return Ended::Lost,
+                Step::Next(None) => {
+                    successor = None;
+                    handover = Some(Instant::now() + RENEWAL_WAIT);
+                }
+                Step::Next(Some(next)) => {
+                    successor = None;
+                    handover = next.place.handover();
+                    renewal.set(self.keep_registered(next.place.clone()));
+                    let old = std::mem::replace(&mut socket, next);
+                    if !std::mem::take(&mut gone) {
+                        self.retire(old).await;
+                    }
+                    last_traffic = Instant::now();
+                    self.reach(true);
                 }
             }
         }
@@ -664,6 +828,48 @@ mod tests {
         assert_eq!(renewal_pause(&told, seconds(5), seconds(1200)), Some(seconds(90)));
         assert_eq!(renewal_pause(&told, seconds(5), seconds(120)), None);
         assert_eq!(renewal_pause(&Failed::Refused, seconds(5), seconds(60)), None);
+    }
+
+    #[test]
+    fn a_lost_calls_socket_comes_back_at_once_then_ever_later() {
+        let seconds = Duration::from_secs_f64;
+        let now = Instant::now();
+        let mut backoff = Backoff::default();
+        backoff.registered(now);
+        let waits = |backoff: &mut Backoff, jitter| (0..7).map(|_| backoff.lost(now, jitter)).collect::<Vec<_>>();
+        assert_eq!(waits(&mut backoff, 0.), [0., 2., 4., 8., 15., 30., 30.].map(seconds));
+        backoff.registered(now);
+        assert_eq!(backoff.lost(now + seconds(59.), 0.), seconds(30.), "it did not hold");
+        backoff.registered(now);
+        assert_eq!(backoff.lost(now + seconds(60.), 1.), seconds(1.));
+        assert_eq!(backoff.lost(now, 1.), seconds(2.4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn calls_out_of_reach_for_half_a_minute_are_said_to_be() {
+        let (reached, reach) = watch::channel(true);
+        let (events, mut said) = mpsc::unbounded_channel();
+        tokio::spawn(tell_reach(reach, events));
+        let lost = |lost| {
+            Ok(LiveEvent::Event { name: CALLS_LOST_EVENT.into(), data: Value::Bool(lost), broadcast: Value::Null })
+        };
+        let wait = |seconds| tokio::time::sleep(Duration::from_secs(seconds));
+        wait(60).await;
+        reached.send_replace(false);
+        wait(29).await;
+        reached.send_replace(true);
+        wait(60).await;
+        assert!(said.try_recv().is_err(), "nothing was lost for long");
+        reached.send_replace(false);
+        wait(29).await;
+        assert!(said.try_recv().is_err());
+        wait(2).await;
+        assert_eq!(said.try_recv(), lost(true));
+        wait(60).await;
+        assert!(said.try_recv().is_err(), "said once");
+        reached.send_replace(true);
+        wait(1).await;
+        assert_eq!(said.try_recv(), lost(false));
     }
 
     #[test]

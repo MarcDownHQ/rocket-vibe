@@ -125,6 +125,8 @@ pub enum Event {
     Connection {
         state: ConnectionState,
     },
+    /// Calls stopped reaching this account, or reach it again: `Chat::calls_lost`.
+    CallsLost,
     /// The server refused the token: the account is signed out and forgotten.
     Expired,
     Typing {
@@ -473,6 +475,7 @@ fn state(c: Connection) -> ConnectionState {
 fn event(e: SessionEvent, session: Option<&Session>) -> Event {
     match e {
         SessionEvent::Connection(c) => Event::Connection { state: state(c) },
+        SessionEvent::CallsLost => Event::CallsLost,
         SessionEvent::Expired => Event::Expired,
         SessionEvent::Typing(rid) => Event::Typing { rid },
         SessionEvent::Presence => Event::Presence,
@@ -589,6 +592,11 @@ impl Chat {
 
     pub fn e2e_unlocked(&self) -> bool {
         self.session.e2e_unlocked()
+    }
+
+    /// Whether the account is connected and calls still do not reach it.
+    pub fn calls_lost(&self) -> bool {
+        self.session.calls_lost()
     }
 
     pub fn reconnect_now(&self) {

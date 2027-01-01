@@ -117,6 +117,8 @@ function ListHeader({ c }: { c: Colors }) {
   );
 }
 
+const NEVER = () => () => {};
+
 function AccountFooter({ c }: { c: Colors }) {
   const { state } = useSession();
   const router = useRouter();
@@ -145,6 +147,8 @@ function AccountFooter({ c }: { c: Colors }) {
     }).catch(() => {});
     return () => { active = false; };
   }, [chat, client, revision, ownActivity]);
+  const calls = sync.phase === 'ready' ? sync.provider.callsLost : undefined;
+  const callsLost = useSyncExternalStore(calls?.subscribe ?? NEVER, () => calls?.read() ?? false);
   const ownStatus = chosen?.client === client ? chosen?.status : null;
   const status = ownActivityStatus(client?.kind === 'vibez', ownStatus, livePresence);
   if (state.phase !== 'connected') return null;
@@ -157,7 +161,12 @@ function AccountFooter({ c }: { c: Colors }) {
         {status && <View accessibilityLabel={t(PRESENCE_KEYS[status])} style={{ position: 'absolute', right: 2, bottom: 2,
           width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: c.background, backgroundColor: presenceColors(c)[status] }} />}
       </Tappable>
-      <Text numberOfLines={1} style={{ flex: 1, fontFamily: FONTS.bodyStrong, color: c.text }}>{username}</Text>
+      <View style={{ flex: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyStrong, color: c.text }}>{username}</Text>
+        {callsLost && (
+          <Text numberOfLines={2} accessibilityLiveRegion="polite" style={{ fontFamily: FONTS.body, fontSize: 12, color: c.danger }}>{t('home.callsLost')}</Text>
+        )}
+      </View>
       <Tappable style={styles.headerWheel} onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel={t('home.settings')}>
         <Icon name="emblem-system" size={21} color={c.secondaryText} />
       </Tappable>

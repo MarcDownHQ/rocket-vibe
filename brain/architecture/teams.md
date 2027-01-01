@@ -260,11 +260,14 @@ each, as Teams' web app does (HAR 2026-12-08): `TeamsCDLWebWorker` for chat and 
 pushes to no other (`tc.ua` `SkypeSpaces`, silent). **Since about 2026-12-04 a calling
 registration on the chat socket's path silences its chat pushes** (no `NewMessage`, no
 `ConversationUpdate`, no ring, while the registrar still answers `202` and presence still
-arrives; probed 2026-12-08 against otherwise identical sockets). The calls socket opens and
-closes with the chat one, reports no state to the session, and connects again on its own
-after a loss (`live::Role`, `CALLS_RETRY`; `trouter.ts` `calls`, `retryCalls`); a refused
-calling registration leaves chat working. A placed call's callbacks still live under the chat
-socket's path (`call_route`).
+arrives; probed 2026-12-08 against otherwise identical sockets). The calls socket opens with
+the account, stays through the chat one's losses and connects again on its own after its own:
+within 1 s, then 2, 4, 8, 15 and 30 s (`live::Role`, `CALLS_RETRY`; `trouter.ts` `startCalls`,
+`retryCalls`). A minute before its end the next one is opened and registered, then it closes.
+After 30 s without one the account says "Calls are not reaching this app" (`calls_lost`,
+DEC-20270101-c13f6a). A refused calling registration leaves chat working. A placed call's
+callbacks still live under the chat socket's path (`call_route`), which is forgotten when that
+socket closes.
 The two registrations each last up to an hour and renew every 40 minutes.
 A shorter allocation bounds the registration and ends the socket. After
 100 seconds without traffic the client reconnects. A Skype token refused at the

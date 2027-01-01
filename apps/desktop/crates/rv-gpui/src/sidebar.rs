@@ -430,7 +430,9 @@ impl ChatPage {
             Chat::WhatsApp(_) => "WhatsApp".to_owned(),
             _ => url::Url::parse(&info.base_url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default(),
         };
+        let calls_lost = matches!(&chat, Chat::Legacy(session) if session.calls_lost());
         let (color, state) = match self.connection {
+            Connection::Online if calls_lost => (style::AWAY, "rooms.calls_lost"),
             Connection::Online => (style::ONLINE, "rooms.online"),
             Connection::Connecting => (style::AWAY, "rooms.connecting"),
             Connection::Offline => (style::OFFLINE, "rooms.offline"),
@@ -494,8 +496,12 @@ impl ChatPage {
                                     div()
                                         .truncate()
                                         .text_size(fs(11.5))
-                                        .text_color(rgb(style::DIM))
-                                        .child(readable(host)),
+                                        .text_color(rgb(if calls_lost { style::AWAY } else { style::DIM }))
+                                        .child(readable(if calls_lost {
+                                            t("rooms.calls_lost").to_owned()
+                                        } else {
+                                            host
+                                        })),
                                 ),
                         )
                         .child(icon(IconName::Settings).size(px(16.))),

@@ -407,6 +407,7 @@ impl AppWindow {
         };
         match session {
             SessionEvent::Connection(connection) => chat.update(cx, |chat, cx| chat.set_connection(connection, cx)),
+            SessionEvent::CallsLost => chat.update(cx, |_, cx| cx.notify()),
             SessionEvent::Typing(rid) => chat.update(cx, |chat, cx| chat.on_typing(&rid, cx)),
             SessionEvent::Presence => chat.update(cx, |chat, cx| chat.on_presence(cx)),
             SessionEvent::Upload(rid) => chat.update(cx, |chat, cx| chat.on_upload(&rid, cx)),

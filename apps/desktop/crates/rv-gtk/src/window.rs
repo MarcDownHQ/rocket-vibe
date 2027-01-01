@@ -1286,6 +1286,7 @@ impl AppWindow {
             }
             ChatEvent::Incoming(incoming) => self.notify(&incoming),
             ChatEvent::Session(SessionEvent::Connection(c)) => self.chat.set_connection(c),
+            ChatEvent::Session(SessionEvent::CallsLost) => self.chat.show_connection(),
             ChatEvent::Session(SessionEvent::Typing(rid)) => self.chat.on_typing(&rid),
             ChatEvent::Session(SessionEvent::Presence) => self.chat.on_presence(),
             ChatEvent::Session(SessionEvent::Upload(rid)) => self.chat.on_upload(&rid),

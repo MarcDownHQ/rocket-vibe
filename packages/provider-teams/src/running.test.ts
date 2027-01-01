@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, mock, test } from 'node:test';
+import { describe, mock, test, type TestContext } from 'node:test';
 
 import type { Doc } from './calling.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, Microphone, otherSide, placeExternalCall, Retry, type CallDeps } from './running.ts';
@@ -12,7 +12,7 @@ const ANSWER = 'v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 127.0.0
 
 const conversation = (name: string): Doc => ({
   conversationController: `${HOST}/${name}/conv/1/`,
-  links: { leave: `${HOST}/${name}/leave`, unmute: `${HOST}/${name}/unmute`, updateEndpointState: `${HOST}/${name}/state` },
+  links: { notificationLinks: `${HOST}/${name}/notifications`, leave: `${HOST}/${name}/leave`, unmute: `${HOST}/${name}/unmute`, updateEndpointState: `${HOST}/${name}/state` },
 });
 const refusal = (status: number) => Object.assign(new Error(`http_${status}`), { status });
 const at = (doc: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, key) => (v as Record<string, unknown> | undefined)?.[key], doc);
@@ -28,6 +28,7 @@ async function placed(hosted = false) {
   let spoken: () => void = () => {};
   let offer: (sdp: string) => void = () => {};
   let sent: (now: { camera: boolean; screen: boolean }) => void = () => {};
+  let route: string | null = 'https://t/';
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
   const window = { members: [] as string[], screens: [] as string[] };
   const shares = async (on: boolean) => {
@@ -41,6 +42,7 @@ async function placed(hosted = false) {
     post: async (url, _chain, body) => {
       const path = url.replace(HOST, '');
       posted.push([path, body]);
+      if (path === '/placed/leg' && refuses.has('the new address') && JSON.stringify(body).includes('https://t2/')) throw refusal(503);
       const refused = refuses.get(path);
       if (refused !== undefined && !(path.endsWith('/leg') && body.callAcceptanceAcknowledgement !== undefined)) throw refusal(refused);
       if (path === '/api/v2/epconv') return conversation(at(body, 'callInvitation.transferor') === null ? 'placed' : 'transferred');
@@ -55,6 +57,7 @@ async function placed(hosted = false) {
     id: () => `id${++id}`,
     me: { mri: ME, name: 'Me' },
     surl: 'https://t/',
+    route: () => route,
   };
   const engine: ExternalCallEngine = {
     start: async () => {},
@@ -77,7 +80,7 @@ async function placed(hosted = false) {
     setMicrophone: async (on) => { microphone = on; spoken(); },
     spoken: (listener) => { spoken = listener; return () => {}; },
   };
-  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
   if (hosted) await joinThreadCall(deps, engine, '19:x', null);
   else await placeExternalCall(deps, engine, ['8:orgid:bob'], null);
   const asked = (path: string) => posted.filter(([url]) => url === path).map(([, body]) => body);
@@ -96,6 +99,8 @@ async function placed(hosted = false) {
     asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
+    moves: (address: string | null) => { route = address; },
+    told: (path: string, address: string) => asked(path).filter((body) => JSON.stringify(body).includes(address)).length,
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
   };
 }
@@ -184,6 +189,74 @@ describe('a Teams call that moves', () => {
     await call.push(call.link, 'conversation/rosterUpdate', roster(endpoint));
     await call.push(call.link, 'conversation/rosterUpdate', roster('another'));
     assert.deepEqual(call.said.at(-1), ['ended', 'duplicate_identity']);
+  });
+});
+
+describe('a Teams call whose address moves', () => {
+  /** A call under a clock that only `pass` moves. */
+  const clocked = async (t: TestContext) => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    t.after(() => mock.timers.reset());
+    const call = await placed();
+    const pass = async (ms: number) => {
+      for (let left = ms; left > 0; left -= 250) { mock.timers.tick(250); await call.settle(); }
+    };
+    return { ...call, pass };
+  };
+
+  test('tells each side until it takes the new one, and no more', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    call.refuses.set('the new address', 503);
+    call.moves('https://t2/');
+    await call.pass(2250);
+    assert.deepEqual([call.told('/placed/leg', 'https://t2/'), call.told('/placed/notifications', 'https://t2/')], [1, 1]);
+    call.refuses.delete('the new address');
+    await call.pass(2000);
+    assert.equal(call.told('/placed/leg', 'https://t2/'), 2);
+    await call.pass(30_000);
+    assert.equal(call.told('/placed/leg', 'https://t2/'), 2, 'told again once taken');
+    await call.hangUp();
+  });
+
+  test('an address lost before it was taken is told no more', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    call.refuses.set('the new address', 503);
+    call.moves('https://t2/');
+    await call.pass(2250);
+    call.moves(null);
+    await call.pass(10_000);
+    assert.equal(call.told('/placed/leg', 'https://t2/'), 1);
+    call.refuses.delete('the new address');
+    call.moves('https://t3/');
+    await call.pass(2500);
+    assert.deepEqual([call.told('/placed/leg', 'https://t3/'), call.told('/placed/leg', 'https://t2/')], [1, 1]);
+    await call.hangUp();
+  });
+
+  test('moved while it rings, the conversation is told and the call connects', async (t) => {
+    const call = await clocked(t);
+    call.moves('https://t2/');
+    await call.pass(3000);
+    assert.equal(call.told('/placed/notifications', 'https://t2/'), 1);
+    await call.pickUp(call.link, 'placed');
+    assert.equal(call.told('/placed/leg', 'https://t2/'), 1);
+    assert.ok(call.said.includes('answered'));
+    await call.hangUp();
+  });
+
+  test('an offer is answered at the new one', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    await call.shares(true);
+    call.moves('https://t2/');
+    await call.pass(2500);
+    await call.push(call.link, 'call/mediaAnswer', { mediaAnswer: { mediaContent: { blob: ANSWER } } });
+    assert.equal(call.share.accepted, true);
+    await call.pass(5000);
+    assert.equal(call.asked('/placed/offer').length, 1);
+    await call.hangUp();
   });
 });
 
