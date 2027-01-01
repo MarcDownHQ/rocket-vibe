@@ -20,6 +20,7 @@ section here.
 
 ### Fixed
 
+- Incoming Teams calls can ring for up to a minute. Ringing still stops as soon as the caller hangs up or you answer elsewhere.
 - On GPUI, GTK and SwiftUI, a failed Teams call stays in its window with the reason. You can call again or rejoin from there, or cancel while the call is connecting.
 - Hanging up a Teams call works even while a screen share or network change is pending. If a decline fails, the app warns you that other devices may still ring.
 - Teams calls from phone numbers, personal accounts and groups without a chat now ring. If you can’t answer on this device, you can still decline.

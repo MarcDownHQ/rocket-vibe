@@ -190,7 +190,7 @@ class VoiceModule : Module() {
       val answer = if (waiting && !declineOnly) PendingIntent.getBroadcast(
         context, id.hashCode(), Intent(intent).setAction(answerAction), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       ) else null
-      VoiceRinging.show(context, id, caller, if (declineOnly || waiting) null else "rocketvibe://call-ring/$id", decline, timeoutMs, label, waiting, answer)
+      VoiceRinging.show(context, id, caller, if (declineOnly || waiting) null else "rocketvibe://call-ring/$id", decline, timeoutMs, label, waiting, answer, teams = true)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("dismissRing") { ring: String ->
       appContext.reactContext?.let { VoiceRinging.cancel(it, ring) }

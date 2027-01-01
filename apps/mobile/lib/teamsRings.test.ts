@@ -58,28 +58,41 @@ for (const evt of [115, 116]) {
     rings.receive(other, event(evt));
     rings.receive(back, event(evt, 'other'));
     assert.equal(rings.prompt(), null);
-    assert.deepEqual(actions, ['ring Ada 45000']);
+    assert.deepEqual(actions, ['ring Ada 60000']);
     t.mock.timers.tick(4000);
     rings.receive(back, event(evt));
     rings.receive(back, event(107));
-    assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+    assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1']);
     assert.equal(rings.read(), null);
     assert.equal(rings.accept('teams-1'), false);
   });
 }
+
+test('an invitation still rings at 50 seconds and pickup elsewhere ends it immediately', t => {
+  const { rings, actions, back } = setup(t);
+  rings.receive(back, event(107));
+  t.mock.timers.tick(50_000);
+  assert.equal(rings.read()?.messageId, 'c-1');
+  rings.receive(back, event(115));
+  assert.equal(rings.read(), null);
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1']);
+});
 
 test('returning at two seconds moves the ring and keeps the original deadline', t => {
   const { rings, actions, back, front } = setup(t);
   rings.receive(back, event(107));
   t.mock.timers.tick(2000);
   rings.foreground(front);
-  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1']);
   assert.equal(rings.prompt()?.callerName, 'Ada');
   rings.receive(front, event(107));
   rings.foreground(null);
   assert.equal(rings.prompt(), null);
-  assert.equal(actions.at(-1), 'ring Ada 43000');
-  t.mock.timers.tick(43_000);
+  assert.equal(actions.at(-1), 'ring Ada 58000');
+  t.mock.timers.tick(57_999);
+  assert.equal(rings.read()?.id, 'teams-1');
+  t.mock.timers.tick(1);
   assert.equal(actions.at(-1), 'stop teams-1');
   assert.equal(rings.read(), null);
 });
@@ -119,7 +132,7 @@ test('decline uses the original connection once and ignores expired notification
   rings.receive(back, event(107, 'c-2'));
   rings.decline('teams-1');
   assert.equal(rings.read()?.id, 'teams-2');
-  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1', 'decline ' + room, 'ring Ada 45000']);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1', 'decline ' + room, 'ring Ada 60000']);
   rings.forget(back);
   assert.equal(actions.at(-1), 'stop teams-2');
 });
@@ -135,7 +148,7 @@ test('disabling reception clears the system ring and still allows foreground cal
   assert.equal(rings.prompt()?.callerName, 'Ada');
   rings.foreground(null);
   assert.equal(rings.read(), null);
-  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1']);
 });
 
 test('a late invitation stays over after handoff while another account and the next call still ring', t => {
@@ -186,9 +199,9 @@ test('a waiting call gets only the time left on its original invitation', t => {
   t.mock.timers.tick(5000);
   rings.receive(front, event(116));
   assert.equal(rings.read()?.messageId, 'c-2');
-  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1', 'ring Ada 40000']);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1', 'ring Ada 55000']);
   rings.decline('teams-1');
-  t.mock.timers.tick(39999);
+  t.mock.timers.tick(54999);
   assert.equal(rings.read()?.id, 'teams-2');
   t.mock.timers.tick(1);
   assert.equal(rings.read(), null);
@@ -205,7 +218,7 @@ for (const end of [115, 116]) {
     rings.receive(front, event(end, 'c-2'));
     rings.receive(back, event(116, 'c-2'));
     assert.equal(rings.read()?.messageId, 'c-1');
-    assert.deepEqual(actions, end === 115 ? ['ring Ada 45000'] : ['ring Ada 45000', 'missed c-2']);
+    assert.deepEqual(actions, end === 115 ? ['ring Ada 60000'] : ['ring Ada 60000', 'missed c-2']);
     t.mock.timers.tick(2000);
     rings.receive(front, event(116));
     assert.equal(rings.read(), null);
@@ -235,7 +248,7 @@ test('a live call gets a single missed notice, none on decline or pickup elsewhe
   rings.receive(front, event(107, 'missed'));
   assert.equal(rings.prompt()?.replacing, 'first');
   assert.equal(rings.accept('teams-1'), false);
-  t.mock.timers.tick(45000);
+  t.mock.timers.tick(60000);
   rings.receive(front, event(116, 'missed'));
   rings.receive(front, event(107, 'declined'));
   const declined = rings.read()!.callId;

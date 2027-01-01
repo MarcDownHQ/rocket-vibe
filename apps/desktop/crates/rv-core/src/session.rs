@@ -45,7 +45,7 @@ pub const GROUP_DM_MAX: usize = 7;
 const TYPING_EVERY: Duration = Duration::from_secs(3);
 /// How long a Teams call rings here when nothing says it stopped: its push
 /// for a caller who gives up was not seen.
-const TEAMS_RING_MS: i64 = 45_000;
+const TEAMS_RING_MS: i64 = 60_000;
 /// The messages of one conversation counted after a gap, at most.
 const MISSED_READ: i64 = 50;
 /// How often Teams presence is read again besides its pushes.
@@ -3194,6 +3194,7 @@ impl Session {
                     name.push_str(" · ");
                     name.push_str(crate::i18n::t("call.group_ring"));
                 }
+                let expires = tokio::time::Instant::now() + Duration::from_millis(TEAMS_RING_MS as u64);
                 let call = crate::call_ring::IncomingCall {
                     message_id: ring.call_id,
                     rid: rid.clone(),
@@ -3234,7 +3235,7 @@ impl Session {
                 }
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
+                    tokio::time::sleep_until(expires).await;
                     let Some(s) = weak.upgrade() else { return };
                     s.ringing_over(&call.message_id, By::App, "no_answer");
                     s.finish_ring(&call.message_id, true);
@@ -3907,6 +3908,33 @@ mod tests {
         let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
         pushed(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn teams_rings_for_one_minute_unless_picked_up_earlier() {
+        let (session, _dir, _silent) = teams_session().await;
+        let advance = |seconds| tokio::time::advance(Duration::from_secs(seconds));
+        session.teams_call(&invite(&session, "first"));
+        let first = session.incoming_call().unwrap();
+        advance(50).await;
+        tokio::task::yield_now().await;
+        assert_eq!(session.incoming_call(), Some(first.clone()));
+        session.teams_call(&moved(115, "first"));
+        assert!(session.incoming_call().is_none());
+        assert!(!session.teams_call_answerable(&first.rid));
+
+        session.teams_call(&invite(&session, "second"));
+        let second = session.incoming_call().unwrap();
+        advance(59).await;
+        tokio::task::yield_now().await;
+        assert!(session.teams_call_answerable(&second.rid));
+        session.teams_call(&invite(&session, "second"));
+        assert_eq!(session.incoming_call(), Some(second.clone()));
+        advance(1).await;
+        tokio::task::yield_now().await;
+        assert!(session.incoming_call().is_none());
+        assert!(!session.teams_call_answerable(&second.rid));
+        session.shutdown();
     }
 
     #[tokio::test]
