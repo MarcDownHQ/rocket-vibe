@@ -13,7 +13,7 @@ use gpui_kit::*;
 use rv_core::call_ring::IncomingCall;
 use rv_core::mattermost::translate::{PLUGIN_CALL, is_kmeet};
 use rv_core::session::Session;
-use rv_core::teams_call::Target;
+use rv_core::teams_call::{Target, WindowCall};
 use rv_core::voice::NativeCall;
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::server_rail::is_muted;
@@ -222,14 +222,10 @@ impl ChatPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !(rv_core::voice::available() && session.teams_call_answerable(id)) {
-            return self.join_ringing_call(session, id, room, window, cx);
+        if session.info.teams.is_some() {
+            return Opening::teams(WindowCall::incoming(session.clone(), id), room).open(cx);
         }
-        let (back, rid, title) = (session.clone(), id.to_owned(), room.to_owned());
-        let fallback = self.later(cx, move |page, window, cx| page.join_ringing_call(&back, &rid, &title, window, cx));
-        Opening::new(Call::Account(session.clone(), Target::Incoming(id.to_owned())), room, fallback)
-            .chat(session, (!id.starts_with(rv_core::call_ring::TEAMS_RING_PREFIX)).then(|| id.to_owned()))
-            .open(cx);
+        self.join_ringing_call(session, id, room, window, cx);
     }
 
     fn join_ringing_call(
@@ -241,11 +237,8 @@ impl ChatPage {
         cx: &mut Context<Self>,
     ) {
         let (session, id, room) = (session.clone(), id.to_owned(), room.to_owned());
-        let teams_room = session.info.teams.is_some().then(|| id.clone());
         cx.work_in(window, async move { session.join_call(&id).await }, move |this, url, window, cx| match url {
-            // The room that rang may not be the one open: no chat beside it, but a
-            // Teams call is that room's.
-            Ok(url) => this.open_call_in(&url, &room, teams_room, window, cx),
+            Ok(url) => this.open_call_in(&url, &room, None, window, cx),
             Err(_) => this.toast(t("call.failed"), cx),
         });
     }
@@ -298,15 +291,11 @@ impl ChatPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rid = rid
-            .or_else(|| self.current_rid())
-            .filter(|rid| rv_core::voice::available() && session.teams_call_possible(rid));
-        let Some(rid) = rid else { return call_window::teams_elsewhere(url, window, cx) };
-        let starts = rv_core::teams::translate::is_call_start(url);
-        let target = if starts { Target::Room(rid.clone()) } else { Target::Join(rid.clone()) };
-        let page = url.to_owned();
-        let fallback = self.later(cx, move |_, window, cx| call_window::teams_elsewhere(&page, window, cx));
-        Opening::new(Call::Account(session.clone(), target), room, fallback).chat(session, Some(rid)).open(cx);
+        let Some(rid) = rid.or_else(|| self.current_rid()) else {
+            return call_window::teams_elsewhere(url, window, cx);
+        };
+        let target = if rv_core::teams::translate::is_call_start(url) { Target::Room(rid) } else { Target::Join(rid) };
+        Opening::teams(WindowCall::new(session.clone(), target), room).open(cx);
     }
 
     fn open_huddle(
