@@ -31,6 +31,7 @@ function setup(t: TestContext) {
     enabled: () => enabled,
     show: (ring, ms) => actions.push(`ring ${ring.callerName} ${ms}`),
     dismiss: id => actions.push('stop ' + id),
+    declineFailed: () => actions.push('decline failed'),
     missed: ring => actions.push('missed ' + ring.messageId),
   });
   const source = (accountId = me) => {
@@ -314,4 +315,17 @@ test('refused attachment preserves a muted or open microphone, successful pickup
   assert.deepEqual(left, ['first']);
   assert.equal(room, id);
   assert.equal(rings.read()?.messageId, 'third');
+});
+
+test('a failed decline is reported once without dismissing the next caller', async t => {
+  const { rings, actions, front } = setup(t);
+  const source = { ...front, calls: { decline: async () => { throw new Error('network'); } } };
+  rings.foreground(source);
+  rings.receive(source, event(107, 'first'));
+  rings.receive(source, event(107, 'second'));
+  rings.decline('teams-1');
+  rings.decline('teams-1');
+  await Promise.resolve();
+  assert.deepEqual(actions, ['decline failed']);
+  assert.equal(rings.prompt()?.messageId, 'second');
 });

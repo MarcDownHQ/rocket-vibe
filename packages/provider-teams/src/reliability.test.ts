@@ -92,6 +92,104 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 const page = (ids: number[], older?: string, extra: (id: number) => Doc = () => ({})): Answer =>
   ({ body: { messages: [...ids].reverse().map((id) => message(id, extra(id))), _metadata: older ? { backwardLink: `${CHAT}/v1/older/${older}` } : {} } });
 
+const LEG = 'https://cc.teams.microsoft.com/leg';
+
+for (const poll of [false, true]) {
+  const ms = poll ? 45_000 : 15_000;
+  test(`a calling ${poll ? 'poll' : 'POST'} aborts at ${ms} ms`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { tokens } = microsoft(() => null);
+    const started = Promise.withResolvers<AbortSignal>();
+    const client = new TeamsClient(tokens, { fetch: async (_, init) => {
+      const signal = init!.signal!;
+      started.resolve(signal);
+      return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    } });
+    const failure = caught(poll ? client.callingPoll(LEG, 'chain', 'poll') : client.callingPost(LEG, 'chain', 'post', {}));
+    const signal = await started.promise;
+    t.mock.timers.tick(ms - 1);
+    assert.equal(signal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signal.aborted, true);
+    assert.equal((await failure).code, 'network');
+  });
+}
+
+test('the 401 retry and reading its body share the original deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tokens } = microsoft(() => null);
+  const started = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<Response>();
+  const reading = Promise.withResolvers<AbortSignal>();
+  let count = 0;
+  const client = new TeamsClient(tokens, { fetch: async (_, init) => {
+    if (++count === 1) {
+      started.resolve();
+      return first.promise;
+    }
+    const response = new Response();
+    response.text = () => {
+      reading.resolve(init!.signal!);
+      return new Promise(() => {});
+    };
+    return response;
+  } });
+  const result = caught(client.callingPost(LEG, 'chain', 'post', {}));
+  await started.promise;
+  t.mock.timers.tick(12_000);
+  first.resolve(new Response(null, { status: 401 }));
+  const signal = await reading.promise;
+  t.mock.timers.tick(2999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  assert.equal((await result).code, 'network');
+});
+
+test('cancellation during token renewal prevents a late request from starting', async () => {
+  const { tokens } = microsoft(() => null);
+  const pending = Promise.withResolvers<string>();
+  tokens.calling = () => pending.promise;
+  const controller = new AbortController();
+  let requests = 0;
+  const client = new TeamsClient(tokens, { fetch: async () => { requests++; return new Response(); } });
+  const failure = caught(client.callingPut(LEG, 'chain', 'put', {}, controller.signal));
+  controller.abort();
+  assert.equal((await failure).code, 'network');
+  pending.resolve('late');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests, 0);
+});
+
+for (const final of [200, 401]) {
+  test(`calling renews a refused bearer once, second response ${final}`, async () => {
+    let count = 0;
+    const { client, to, refusals } = microsoft(call => call.url === LEG ? { status: ++count === 1 ? 401 : final } : null);
+    const post = client.callingPost(LEG, 'chain', 'post', { keepAlive: {} });
+    if (final === 401) assert.equal((await caught(post)).status, 401);
+    else await post;
+    const sent = to(LEG);
+    assert.deepEqual(sent.map(c => c.auth), ['Bearer https://ic3.teams.office.com#1', 'Bearer https://ic3.teams.office.com#2']);
+    assert.deepEqual(sent[0]!.body, sent[1]!.body);
+    assert.equal(refusals(), 0);
+  });
+}
+
+for (const final of [200, 404, 410, 401, 500]) {
+  test(`a decline retries once with a fresh Skype token and handles ${final}`, async () => {
+    let count = 0;
+    const { client, to } = microsoft(call => call.url === LEG ? { status: ++count === 1 ? 401 : final } : null);
+    const decline = client.declineCall(LEG);
+    if (final === 401 || final === 500) assert.equal((await caught(decline)).status, final);
+    else await decline;
+    const sent = to(LEG);
+    assert.equal(sent.length, 2);
+    assert.ok(sent.every(c => c.method === 'DELETE' && c.auth.startsWith('skype#')));
+    assert.notEqual(sent[0]!.auth, sent[1]!.auth);
+    assert.deepEqual(sent[0]!.body, sent[1]!.body);
+  });
+}
+
 // Sign-in and tokens
 
 test('S1: another service refusing the refresh token leaves the account signed in', async () => {
