@@ -33,6 +33,7 @@ import { mentionToken } from '@rocket-vibe/provider-teams/translate';
 import { disabledServers } from './disabledServerStore.ts';
 import { translateCurrent } from './i18n.ts';
 import { onShownAccountChange, shownAccount } from './shownAccount.ts';
+import { teamsRings } from './teamsRings.ts';
 import './teamsCredentials.ts';
 
 /** A burst, and the unread count that follows a message, are read together. */
@@ -124,6 +125,7 @@ class Watcher {
     provider.listener.onEvent((event) => {
       if (this.stopped) return;
       Background?.stayAwake();
+      teamsRings.receive(provider, event);
       engine.apply(event).catch(() => {}).finally(soon);
       const stale = provider.staleRoom?.(event) ?? null;
       if (stale !== null) provider.catchUpRoom(engine, stale, isDiscarded).catch(() => {}).finally(soon);
@@ -166,9 +168,10 @@ class Watcher {
     this.reconnector.trigger();
   }
 
-  stop(): void {
+  stop(handoff = false): void {
     if (this.stopped) return;
     this.stopped = true;
+    if (!handoff && this.provider) teamsRings.forget(this.provider);
     if (this.timer !== null) clearTimeout(this.timer);
     this.reconnector?.stop();
     this.provider?.listener.close();
@@ -206,10 +209,11 @@ function wanted(): string[] {
 
 function refresh(): Promise<void> {
   refreshing = refreshing.then(async () => {
+    teamsRings.refresh();
     const accounts = wanted();
     for (const [account, watcher] of watchers) {
       if (accounts.includes(account)) continue;
-      watcher.stop();
+      watcher.stop(account === shownAccount() && AppState.currentState === 'active');
       watchers.delete(account);
     }
     for (const account of accounts) {
