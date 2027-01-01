@@ -420,6 +420,18 @@ mod tests {
     }
 
     #[test]
+    fn a_zoomed_share_stays_in_bounds_when_the_presenter_resizes_the_window() {
+        let zoom = 3.;
+        let pan = point(px(700.), px(-900.));
+        let wide = placed(room(), size(DevicePixels(1600), DevicePixels(400)), zoom, pan);
+        assert_eq!(wide.left(), room().left());
+        assert_eq!(wide.bottom(), room().bottom());
+        let next = placed(room(), size(DevicePixels(400), DevicePixels(1600)), zoom, wide.center() - room().center());
+        assert_eq!(next.center().x, room().center().x);
+        assert_eq!(next.center().y, wide.center().y);
+    }
+
+    #[test]
     fn a_zoom_keeps_what_is_under_the_pointer() {
         let at = point(px(30.), px(-10.));
         let pan = zoomed(Point::default(), at, 2.);
