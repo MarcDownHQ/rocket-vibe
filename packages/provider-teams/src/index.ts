@@ -155,6 +155,12 @@ export type TeamsProviderOptions = { fetch?: typeof fetch; listener?: Listener }
 
 const refuse = (what: string) => () => Promise.reject(new TeamsError(`${what}_not_supported`));
 
+const ringOwners = new WeakMap<DdpEvent, {
+  origin: string;
+  user: string;
+  release(): { record: CallRecord; until: number } | null;
+}>();
+
 export function createTeamsProvider(session: Session, rest: TokenRejection, generateId: () => string, options: TeamsProviderOptions = {}): Provider {
   const directory = new TeamsDirectory();
   directory.remember(session.userId, session.username);
@@ -328,11 +334,24 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
         if (ringing?.message !== signal.messageId) {
-          const record = new CallRecord('incoming');
-          record.step('rings', push.multiParty || push.thread !== null ? 'group' : '1:1', push.answer !== null ? 'can be answered here' : 'cannot be answered here');
+          const owner = ringOwners.get(event);
+          const prior = owner?.origin === session.baseUrl && owner.user === session.userId ? owner.release() : null;
+          const until = prior?.until ?? Date.now() + SERVER_RING_MS;
+          const record = prior?.record ?? new CallRecord('incoming');
+          if (!prior) record.step('rings', push.multiParty || push.thread !== null ? 'group' : '1:1', push.answer !== null ? 'can be answered here' : 'cannot be answered here');
           const rung = { rid: signal.rid, call: signal.callId, message: signal.messageId, record };
           ringing = rung;
-          const unanswered = setTimeout(() => { if (ringing === rung) rung.record?.end('by the app', 'no_answer'); }, SERVER_RING_MS);
+          const release = () => {
+            if (ringing !== rung) return null;
+            const pending = ringing.record;
+            ringing = null;
+            answerable.delete(rung.rid);
+            declines.delete(rung.call);
+            ringOwners.delete(event);
+            return pending ? { record: pending, until } : null;
+          };
+          ringOwners.set(event, { origin: session.baseUrl, user: session.userId, release });
+          const unanswered = setTimeout(() => release()?.record.end('by the app', 'no_answer'), until - Date.now());
           (unanswered as { unref?: () => void }).unref?.();
         }
       } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
