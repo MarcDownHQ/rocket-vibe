@@ -20,6 +20,7 @@ section here.
 
 ### Fixed
 
+- Hanging up a Teams call works even while a screen share or network change is pending. If a decline fails, the app warns you that other devices may still ring.
 - Teams calls from phone numbers, personal accounts and groups without a chat now ring. If you can’t answer on this device, you can still decline.
 - Teams screen shares preserve proportions up to 1920 × 1080 and favor text detail when bandwidth drops. Smoother playback keeps frames that arrive slightly early.
 - Teams calls keep trying to renew the connection through a long outage. After reconnecting, the app checks whether the call ended while it was offline and closes it if it did.
