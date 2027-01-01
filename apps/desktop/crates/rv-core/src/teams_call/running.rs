@@ -458,6 +458,39 @@ async fn drive(
     pushes: &mut broadcast::Receiver<(Instant, Value)>,
     record: &CallRecord,
 ) -> Option<Running> {
+    let mut call = Live::new(teams, voice, record, running);
+    // Teams' conversation holds this client through this long poll's 30 s lease.
+    let broker = call.link("subscribe").map(|first| {
+        let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
+        tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
+    });
+    let (over, mut next) = run(&mut call, pushes).await;
+    if let Some(broker) = broker {
+        broker.abort();
+    }
+    if next.is_none() {
+        over.note(voice, record);
+    }
+    if let Some(reason) = over.reason {
+        voice.remote_ended(&reason).await;
+    }
+    if over.leave
+        && let Some(link) = call.link("leave")
+    {
+        let _ = call.post("leave", &link, &calling::leave_call(&call.identity.caller())).await;
+    }
+    match &mut next {
+        Some(next) if next.handover.is_none() => next.handover = call.handover.take(),
+        _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
+    }
+    next
+}
+
+async fn run(
+    call: &mut Live<'_>,
+    pushes: &mut broadcast::Receiver<(Instant, Value)>,
+) -> (Over, Option<Running>) {
+    let (teams, voice, record) = (call.teams, call.voice, call.record);
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
     let mut data = voice.data();
@@ -471,17 +504,11 @@ async fn drive(
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut call = Live::new(teams, voice, record, running);
     if call.layout.is_group() {
         voice.share_unsettled();
     }
     let attempt = voice.attempt();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
-    // Teams' conversation holds this client through this long poll's 30 s lease.
-    let broker = call.link("subscribe").map(|first| {
-        let (teams, chain, record) = (teams.clone(), call.identity.chain.clone(), record.clone());
-        tokio::spawn(async move { hold_subscription(teams, chain, first, record).await })
-    });
     if voice.snapshot().ended.is_none() {
         voice.unless_left(attempt, call.start()).await;
     }
@@ -620,25 +647,7 @@ async fn drive(
             }
         }
     };
-    if let Some(broker) = broker {
-        broker.abort();
-    }
-    if next.is_none() {
-        over.note(voice, record);
-    }
-    if let Some(reason) = over.reason {
-        voice.remote_ended(&reason).await;
-    }
-    if over.leave
-        && let Some(link) = call.link("leave")
-    {
-        let _ = call.post("leave", &link, &calling::leave_call(&call.identity.caller())).await;
-    }
-    match &mut next {
-        Some(next) if next.handover.is_none() => next.handover = call.handover.take(),
-        _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
-    }
-    next
+    (over, next)
 }
 
 impl<'a> Live<'a> {
