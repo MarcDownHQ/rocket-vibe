@@ -420,6 +420,16 @@ mod tests {
     }
 
     #[test]
+    fn meeting_screens_allow_thirty_full_hd_frames_per_second() {
+        let mut channel = Channel::new(213);
+        let request = channel.request(212, Some(425), true);
+        let format = &request["controlInfo"]["fmtParams"][0];
+        assert_eq!(format["max-fps"], 3000);
+        assert_eq!(format["max-fs"], 8160);
+        assert_eq!(format["max-mbps"], 8160 * 30);
+    }
+
+    #[test]
     fn a_request_is_framed_as_the_web_client_frames_it() {
         let mut channel = Channel::new(213);
         let syn = channel.syn();

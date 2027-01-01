@@ -2,7 +2,7 @@ use aws_lc_rs::hmac;
 use rv_core::call_record::{CallRecord, Direction};
 use rv_core::voice::{LOCAL_PREVIEW, VideoFrame, VideoSource, VoiceController};
 use rv_teams::sdp::{self, Layout, Sending};
-use rv_voice_protocol::{IceServerSpec, RemoteMember, RemoteVideo};
+use rv_voice_protocol::{IceServerSpec, RemoteMember, RemoteVideo, ScreenQuality};
 use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::Duration;
@@ -376,7 +376,7 @@ async fn a_shared_screen_keeps_to_what_is_asked_of_it() {
     tokio::join!(here.voice.disconnect(), server.voice.disconnect());
 }
 
-async fn share_pattern(source: &str) -> (Peer, Peer) {
+async fn share_pattern(source: &str, quality: Option<ScreenQuality>) -> (Peer, Peer) {
     let mut here = Peer::new("here");
     let mut receiver = Peer::new("receiver");
     here.voice.connect_external("call", here.id, None, 0, false, vec![]).await.unwrap();
@@ -385,7 +385,7 @@ async fn share_pattern(source: &str) -> (Peer, Peer) {
     here.negotiate(&mut receiver, &local).await;
     let mut offers = here.voice.local_offers();
     offers.mark_unchanged();
-    here.voice.start_screen_share(Some(source.into()), None).await;
+    here.voice.start_screen_share(Some(source.into()), quality).await;
     timeout(Duration::from_secs(10), offers.changed()).await.unwrap().unwrap();
     let offer = offers.borrow().clone().unwrap();
     here.negotiate(&mut receiver, &offer.sdp).await;
@@ -411,7 +411,7 @@ fn page_error(original: &VideoFrame, shown: &VideoFrame) -> f64 {
 #[tokio::test]
 #[ignore = "requires rv-voice with synthetic audio and video"]
 async fn shared_text_survives_page_changes_and_a_window_resize() {
-    let (here, receiver) = share_pattern("window:3").await;
+    let (here, receiver) = share_pattern("window:3", None).await;
     for (height, dark) in [(1080, false), (1080, true), (800, false)] {
         let original = timeout(Duration::from_secs(7), async {
             loop {
@@ -450,7 +450,7 @@ async fn shared_text_survives_page_changes_and_a_window_resize() {
 #[tokio::test]
 #[ignore = "requires rv-voice with synthetic audio and video"]
 async fn a_moving_screen_reaches_the_viewer_at_full_size_and_rate() {
-    let (here, receiver) = share_pattern("screen:2").await;
+    let (here, receiver) = share_pattern("screen:2", None).await;
     let shown = || receiver.voice.frame(here.id, VideoSource::Screen).expect("motion");
     sleep(Duration::from_secs(3)).await;
     let first = shown();
@@ -461,6 +461,30 @@ async fn a_moving_screen_reaches_the_viewer_at_full_size_and_rate() {
     assert_ne!(first.pixels[0..1024], last.pixels[0..1024]);
     eprintln!("received {} pictures in three seconds", last.serial - first.serial);
     assert!(last.serial - first.serial >= 42, "{first:?} to {last:?}");
+    tokio::join!(here.voice.disconnect(), receiver.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn motion_at_thirty_fps_reaches_the_viewer_and_obeys_a_lower_limit() {
+    let (here, receiver) = share_pattern("screen:2", Some(ScreenQuality { height: 720, fps: 30 })).await;
+    let count = async || {
+        sleep(Duration::from_secs(3)).await;
+        let shown = || receiver.voice.frame(here.id, VideoSource::Screen).expect("motion");
+        let first = shown();
+        sleep(Duration::from_secs(3)).await;
+        let last = shown();
+        assert_eq!((last.width, last.height), (1280, 720));
+        assert_ne!(first.pixels[0..1024], last.pixels[0..1024]);
+        last.serial - first.serial
+    };
+    let motion = count().await;
+    eprintln!("received {motion} pictures in three seconds at 30 fps");
+    assert!(motion >= 78, "{motion} pictures in three seconds");
+    here.voice.screen_wanted(None, Some(15), None, false).await;
+    let limited = count().await;
+    eprintln!("received {limited} pictures in three seconds with a 15 fps limit");
+    assert!((36..=48).contains(&limited), "{limited} pictures in three seconds");
     tokio::join!(here.voice.disconnect(), receiver.voice.disconnect());
 }
 
