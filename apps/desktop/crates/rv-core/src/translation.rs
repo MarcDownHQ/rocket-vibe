@@ -107,7 +107,7 @@ fn client() -> Option<reqwest::Client> {
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20)).build().ok()
 }
 
-async fn response_json(request: reqwest::RequestBuilder) -> Option<Value> {
+async fn response_bytes(request: reqwest::RequestBuilder) -> Option<Vec<u8>> {
     let mut response = request.send().await.ok()?;
     if !response.status().is_success() {
         return None;
@@ -119,7 +119,7 @@ async fn response_json(request: reqwest::RequestBuilder) -> Option<Value> {
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).ok()
+    Some(bytes)
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -170,7 +170,7 @@ impl CustomAction {
         if !self.key.is_empty() {
             request = request.bearer_auth(&self.key);
         }
-        let response = response_json(request).await?;
+        let response: Value = serde_json::from_slice(&response_bytes(request).await?).ok()?;
         let result = if self.prompt { &response["choices"][0]["message"]["content"] } else { &response["text"] };
         result.as_str().filter(|s| !s.trim().is_empty() && s.len() <= 100_000).map(str::to_owned)
     }
@@ -256,7 +256,7 @@ impl Settings {
             }
             _ => return None,
         };
-        let body = response_json(request).await?;
+        let body = serde_json::from_slice(&response_bytes(request).await?).ok()?;
         self.parse(&body, &tokens)
     }
     fn parse(&self, body: &Value, tokens: &[String]) -> Option<Translation> {
