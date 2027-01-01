@@ -701,6 +701,7 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   comes while it rings (the window shows "waiting" until someone else is in the roster). **Not run**: hold and resume after the
   `a=mid` fix; a group chat's call; another network; SwiftUI (macOS CI only), Android on a
   device (Kotlin compiled only). Channels and meetings: below.
+- **Switching Teams calls on desktop** (DEC-20270101-76d2dc). An invitation during a live Teams call uses its own attachment link. An attachment failure leaves the existing voice process untouched. After attachment, offer validation and the replacement process greeting, the first process exits before the new process receives its microphone and connection commands. Only the call active at invitation time can be replaced. Mobile still owes this switch.
 - **Answering an incoming call** (2026-11-11, from `teams.cloud.microsoft_call_in.har`): the ring
   push (`evt` 107, `gp`) carries the caller's offer (`callNotification.mediaContent.blob`, its
   `mediaLegId`), the `attach` link and the conversation's controller (`frames::Answering`, kept per

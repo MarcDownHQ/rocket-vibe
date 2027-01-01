@@ -57,7 +57,9 @@ impl ChatPage {
         let caller = call.caller_name.clone().unwrap_or_else(|| room.clone());
         let room = if room.is_empty() { caller.clone() } else { room };
         let dialog = crate::widgets::incoming_call_alert(&tf("voice_session.incoming_from", &[("name", &caller)]));
-        if call.decline_only {
+        if let Some(label) = call.accept_label() {
+            dialog.set_response_label("accept", t(label));
+        } else {
             dialog.set_response_enabled("accept", false);
             dialog.set_heading(Some(t("call.decline_only")));
         }
@@ -86,6 +88,7 @@ impl ChatPage {
             }
         });
         if let Some(window) = self.split.root().and_downcast::<gtk::Window>()
+            && !call.end_and_answer
             && !window.is_visible()
         {
             window.present();

@@ -60,7 +60,7 @@ pub fn ring_prompt(
     window: &mut Window,
     cx: &mut App,
 ) -> Prompt {
-    if background::hidden() {
+    if background::hidden() && accept != Some("call.end_and_answer") {
         background::present(window, cx);
     }
     let body = match accept {
@@ -79,7 +79,8 @@ pub fn ring_prompt(
         dialog
             .title(div().w_full().text_center().child(readable(t("voice_session.incoming"))))
             .centered()
-            .w(px(340.).min(window.viewport_size().width - px(32.)))
+            .w(px(if accept == Some("call.end_and_answer") { 460. } else { 340. })
+                .min(window.viewport_size().width - px(32.)))
             .overlay_closable(false)
             .keyboard(false)
             .close_button(false)
@@ -172,7 +173,7 @@ impl ChatPage {
         let room = session.store.room_name(&call.rid).map(|(name, _)| name).unwrap_or_default();
         let caller = call.caller_name.clone().unwrap_or_else(|| room.clone());
         let room = if room.is_empty() { caller.clone() } else { room };
-        let accept = (!call.decline_only).then_some("voice_session.accept");
+        let accept = call.accept_label();
         let (page, session, id) = (cx.weak_entity(), session.clone(), call.call_id.clone());
         let answer = move |answer: Answer, window: &mut Window, cx: &mut App| {
             let _ = page.update(cx, |page, cx| page.answer_call(&session, &id, &room, answer, window, cx));

@@ -1067,7 +1067,7 @@ struct BackgroundCallCard: View {
                     Button(L("wa.call_on_phone")) { app.ignoreBackgroundCall(call) }
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button(L("voice_session.accept")) {
+                    Button(L(call.endAndAnswer ? "call.end_and_answer" : "voice_session.accept")) {
                         let title = L("call.window_title", ["room": call.caller])
                         Task {
                             if let link = await app.answerBackgroundCall(call), let url = URL(string: link) {
@@ -1102,7 +1102,7 @@ struct RingingCallCard: View {
                     Button(L("wa.call_on_phone")) { app.ignoreCall() }
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button(L("voice_session.accept")) {
+                    Button(L(call.endAndAnswer ? "call.end_and_answer" : "voice_session.accept")) {
                         let title = L("call.window_title", ["room": app.callerName(call)])
                         Task {
                             if let chat = app.provider?.legacy, chat.teamsCallAnswerable(rid: call.rid),

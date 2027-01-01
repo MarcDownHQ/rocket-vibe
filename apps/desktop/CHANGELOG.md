@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- During a Teams call, choose End and answer to switch to a new caller. If Teams refuses the new invitation, your first call stays connected with its microphone setting unchanged.
 - If someone else calls on Teams while a call is ringing, their call appears next if they are still waiting. Otherwise you get a missed-call notice unless you answered elsewhere.
 - Sharing your screen in a call now asks which screen or window to share, with a picture of each, and at which quality. It used to send the first screen at once, except on Wayland, where the system asks. A window closed in the meantime shares nothing, and the app says to choose again.
 - On a Mac that does not let the app record the screen, the share picker says so and opens the setting.

@@ -301,9 +301,11 @@ pub struct Session {
     pub(crate) teams_answerable: Mutex<HashMap<String, (String, String, crate::teams::frames::Answering)>>,
     /// The record of the Teams call ringing here, until it is answered or over.
     pub(crate) teams_ringing: Mutex<HashMap<String, Ringing>>,
+    pub(crate) teams_calls: Arc<crate::voice::TeamsCalls>,
 }
 
 pub(crate) struct Ringing {
+    pub(crate) replace: Option<crate::voice::ActiveTeamsCall>,
     call_id: String,
     pub(crate) record: CallRecord,
 }
@@ -483,14 +485,24 @@ impl Session {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let teams = crate::teams::session(&info).map(|session| crate::teams::auth::Tokens::new(&session));
-        Self::start_on(info, db_path, teams)
+        static CALLS: std::sync::LazyLock<Arc<crate::voice::TeamsCalls>> = std::sync::LazyLock::new(Arc::default);
+        Self::start_with_calls(info, db_path, teams, CALLS.clone())
     }
 
-    /// `start`, a Teams account's tokens being given.
+    /// An independent client with its own call state and supplied Teams tokens.
     pub fn start_on(
         info: SessionInfo,
         db_path: &Path,
         teams: Option<Arc<crate::teams::auth::Tokens>>,
+    ) -> rusqlite::Result<Arc<Session>> {
+        Self::start_with_calls(info, db_path, teams, Arc::default())
+    }
+
+    fn start_with_calls(
+        info: SessionInfo,
+        db_path: &Path,
+        teams: Option<Arc<crate::teams::auth::Tokens>>,
+        teams_calls: Arc<crate::voice::TeamsCalls>,
     ) -> rusqlite::Result<Arc<Session>> {
         let base: Url = info.base_url.parse().expect("stored base URL");
         let store = Arc::new(Store::open(db_path)?);
@@ -572,6 +584,7 @@ impl Session {
             teams_call_pushes: broadcast::channel(1024).0,
             teams_answerable: Mutex::default(),
             teams_ringing: Mutex::default(),
+            teams_calls,
             e2e: Mutex::default(),
             custom_emoji: Mutex::default(),
             custom_emoji_names: Mutex::default(),
@@ -3154,8 +3167,10 @@ impl Session {
                 let rid = ring.thread.clone().or_else(|| {
                     (!ring.multi_party).then(|| crate::teams::translate::one_on_one_id(me, &ring.caller_mri)).flatten()
                 });
+                let replace = self.teams_calls.active();
                 let mut rings = self.rings.lock().unwrap();
                 let rid = rid
+                    .filter(|_| replace.is_none())
                     .filter(|rid| {
                         !self.teams_ringing.lock().unwrap().contains_key(rid)
                             && !self.teams_answerable.lock().unwrap().contains_key(rid)
@@ -3181,6 +3196,7 @@ impl Session {
                     caller_id: ring.caller_mri,
                     caller_name: Some(name),
                     decline_only,
+                    end_and_answer: replace.is_some(),
                     until: chrono::Utc::now().timestamp_millis() + TEAMS_RING_MS,
                     decline: ring.reject,
                 };
@@ -3200,7 +3216,7 @@ impl Session {
                 self.teams_ringing
                     .lock()
                     .unwrap()
-                    .insert(call.rid.clone(), Ringing { call_id: call.message_id.clone(), record });
+                    .insert(call.rid.clone(), Ringing { call_id: call.message_id.clone(), record, replace });
                 if let Some(answer) = ring.answer {
                     self.teams_answerable
                         .lock()
