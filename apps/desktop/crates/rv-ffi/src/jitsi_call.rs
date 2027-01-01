@@ -37,7 +37,7 @@ pub(crate) async fn start_teams(
         let voice = VoiceController::new();
         let target = if join { rv_core::teams_call::Target::Join(rid) } else { rv_core::teams_call::Target::Room(rid) };
         session.place_teams_call(&voice, target, &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
 }
@@ -57,10 +57,9 @@ pub(crate) async fn start_plugin_call(
         let voice = VoiceController::new();
         voice.connect_mattermost(&title, &call).await.ok()?;
         Some(Arc::new(JitsiCallSession {
-            voice,
             naming: Some(session),
             plugin_call: Some(call_id),
-            asked: Mutex::default(),
+            ..JitsiCallSession::new(voice)
         }))
     })
     .await
@@ -74,7 +73,7 @@ pub(crate) async fn answer_teams(session: Arc<Session>, rid: String, title: Stri
     on_tokio(async move {
         let voice = VoiceController::new();
         session.place_teams_call(&voice, rv_core::teams_call::Target::Incoming(rid), &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
 }
@@ -92,7 +91,7 @@ pub(crate) async fn start_huddle(
         let call = session.join_huddle(&call_url).await.ok()?;
         let voice = VoiceController::new();
         voice.connect_chime(&title, &call).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: Some(session), plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession { naming: Some(session), ..JitsiCallSession::new(voice) }))
     })
     .await
 }
@@ -147,7 +146,7 @@ pub async fn start_jitsi_call(
         let call = rv_core::voice::discover_jitsi(&meeting_url, &display_name).await?;
         let voice = VoiceController::new();
         voice.connect_jitsi(&title, &call).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
 }
@@ -269,6 +268,10 @@ impl JitsiCallSession {
 }
 
 impl JitsiCallSession {
+    fn new(voice: VoiceController) -> Self {
+        Self { voice, naming: None, plugin_call: None, asked: Mutex::default() }
+    }
+
     /// Who this id is, once known; the first time an unknown one is seen, reads it.
     fn named(&self, identity: &str) -> Option<String> {
         let session = self.naming.as_ref()?;
@@ -302,7 +305,7 @@ pub(crate) async fn carry_whatsapp(
     on_tokio(async move {
         let voice = VoiceController::new();
         session.carry_call(&voice, target, &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
 }
