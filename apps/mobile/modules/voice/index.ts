@@ -112,6 +112,8 @@ type Bridge={
   missed():Promise<void>;
   /** Stops the system ring of an incoming call the app now shows itself. */
   dismissRing(ring:string):Promise<void>;
+  ringTeams?(id:string,caller:string,timeoutMs:number):Promise<void>;
+  addListener(event:'declineTeams',listener:(event:{id:string})=>void):{remove:()=>void};
   /** iOS: PushKit's token, which rings this device as a call. Null on a simulator. */
   voipRegistration?():Promise<{token:string;sandbox:boolean}|null>;
   /** iOS: the ring CallKit shows and nobody answered yet. */
