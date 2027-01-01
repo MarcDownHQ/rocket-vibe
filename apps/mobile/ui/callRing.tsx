@@ -17,7 +17,7 @@ import { CallRinger } from '../lib/callRing.ts';
 import { VoiceNative } from '../modules/voice/index.ts';
 import { useSession } from './session.tsx';
 import { useSync } from './sync.tsx';
-import { teamsRings } from './teamsRings.ts';
+import { teamsCaller, teamsRings } from './teamsRings.ts';
 import { useColors } from './theme.ts';
 import { IncomingCallPrompt } from './voice.tsx';
 
@@ -80,9 +80,9 @@ export function CallRingHost() {
     return () => { void VoiceNative?.ringtone(false); };
   }, [shown, ring]);
   if (!shown || client === null || ringer === null) return null;
-  const caller = shown.callerName ?? '';
+  const caller = client.kind === 'teams' ? teamsCaller(shown) : { name: shown.callerName ?? '', label: undefined };
   return (
-    <IncomingCallPrompt c={c} client={client} callerId={shown.callerId} caller={caller}
+    <IncomingCallPrompt c={c} client={client} callerId={shown.callerId} caller={caller.name} label={caller.label} declineOnly={shown.declineOnly}
       onAccept={() => {
         if (ring && !teamsRings.accept(ring.id)) return;
         ringer.stop();

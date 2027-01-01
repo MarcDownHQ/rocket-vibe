@@ -21,6 +21,7 @@ pub const RING_MS: i64 = 40_000;
 /// How often the server's record of a ringing call is read again.
 pub const RING_CHECK_MS: u64 = 5_000;
 const KEPT: usize = 200;
+pub const TEAMS_RING_PREFIX: &str = "teams-ring:";
 /// Rocket.Chat's `VideoConferenceStatus.EXPIRED`: this and above no longer ring.
 const STATUS_EXPIRED: i64 = 2;
 
@@ -58,6 +59,7 @@ pub struct IncomingCall {
     pub until: i64,
     /// Where declining it goes, when the ring named it (Teams' `reject` link).
     pub decline: Option<String>,
+    pub decline_only: bool,
 }
 
 pub fn signal_of(message: &Message) -> Option<CallSignal> {
@@ -102,6 +104,9 @@ pub struct Rings {
 }
 
 fn remember(ids: &mut VecDeque<String>, id: &str) {
+    if ids.iter().any(|known| known == id) {
+        return;
+    }
     ids.push_back(id.to_owned());
     if ids.len() > KEPT {
         ids.pop_front();
@@ -150,6 +155,7 @@ impl Rings {
             caller_name: check.and_then(|c| c.caller_name.clone()).or_else(|| name.map(str::to_owned)),
             until: (*ts).min(now) + RING_MS,
             decline: None,
+            decline_only: false,
         };
         self.current = Some(call.clone());
         Some(call)
@@ -225,6 +231,7 @@ mod tests {
             caller_name: Some("Ada".into()),
             until: 45_000,
             decline: Some("https://api.flightproxy.teams.microsoft.com/reject".into()),
+            decline_only: false,
         };
         let mut rings = Rings::default();
         assert!(rings.ring(teams("call-1")));

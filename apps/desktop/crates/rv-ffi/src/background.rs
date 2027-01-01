@@ -61,6 +61,7 @@ pub struct BackgroundCall {
     pub quiet: bool,
     /// A WhatsApp call this app cannot carry: answered on the phone.
     pub phone_only: bool,
+    pub decline_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -150,6 +151,7 @@ fn event(accounts: &Supervisor, notice: AccountNotice) -> Option<AccountEvent> {
                     voice: false,
                     quiet: false,
                     phone_only: false,
+                    decline_only: c.decline_only,
                 }
             });
             AccountEvent::Call { account, call }
@@ -165,6 +167,7 @@ fn event(accounts: &Supervisor, notice: AccountNotice) -> Option<AccountEvent> {
                 voice: true,
                 quiet,
                 phone_only: false,
+                decline_only: false,
             });
             AccountEvent::Call { account, call }
         }
@@ -299,6 +302,7 @@ mod rings {
                         server: supervisor::server_label(&info),
                         rid: if call.group.is_empty() { call.from.clone() } else { call.group.clone() },
                         phone_only: !rv_core::voice::available(),
+                        decline_only: false,
                         id: call.id,
                         caller,
                         voice: false,

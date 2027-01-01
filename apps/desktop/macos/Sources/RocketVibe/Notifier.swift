@@ -10,6 +10,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let category = "message"
     static let replyAction = "reply"
     static let callCategory = "call"
+    static let declineCategory = "decline-only"
     static let acceptAction = "accept"
     static let declineAction = "decline"
     static let callIdentifier = "ringing-call"
@@ -41,6 +42,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.category, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.callCategory, actions: [accept, decline], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.declineCategory, actions: [decline], intentIdentifiers: []),
         ])
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
@@ -78,13 +80,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// A call ringing in a direct room while the app is behind: Accept or Decline.
-    func showCall(rid: String, callId: String, caller: String) {
+    func showCall(rid: String, callId: String, caller: String, declineOnly: Bool) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = caller
-        content.body = L("voice_session.incoming")
+        content.body = L(declineOnly ? "call.decline_only" : "voice_session.incoming")
         content.sound = .default
-        content.categoryIdentifier = Self.callCategory
+        content.categoryIdentifier = declineOnly ? Self.declineCategory : Self.callCategory
         content.userInfo = ["call": callId, "rid": rid]
         center.add(UNNotificationRequest(identifier: Self.callIdentifier, content: content, trigger: nil))
     }

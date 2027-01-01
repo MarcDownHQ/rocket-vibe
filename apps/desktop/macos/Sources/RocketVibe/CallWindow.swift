@@ -92,13 +92,8 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         open(url, title: title, slackCookie: slack ? slackCookie : nil, finishMeeting: finishMeeting)
     }
 
-    static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) async {
+    static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) {
         let legacy = app.provider?.legacy
-        if let legacy, legacy.isTeams(), legacy.teamsCallAnswerable(rid: rid),
-           let native = await legacy.answerTeamsCall(rid: rid, title: title) {
-            NativeCallWindow.show(native, title: title)
-            return
-        }
         show(url, title: title, displayName: app.account?.username, chat: legacy,
              teamsRoom: legacy?.isTeams() == true ? rid : nil, teamsJoin: true)
     }

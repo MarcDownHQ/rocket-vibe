@@ -26,6 +26,7 @@ object VoiceRinging {
   private const val CHANNEL = "voice_calls"
   internal const val EXTRA_RING = "ring"
   internal const val EXTRA_CALLER = "caller"
+  internal const val EXTRA_LABEL = "label"
   internal const val EXTRA_ANSWER = "answer"
   internal const val EXTRA_DECLINE = "decline"
   private const val NONCES = "rv-ring-nonces"
@@ -79,15 +80,15 @@ object VoiceRinging {
 
   /** Rings until answered, declined, [timeoutMs] elapses or [cancel]. */
   @JvmStatic
-  fun show(context: Context, ring: String, caller: String, link: String, decline: PendingIntent, timeoutMs: Long) {
+  fun show(context: Context, ring: String, caller: String, link: String?, decline: PendingIntent, timeoutMs: Long, label: String = context.getString(R.string.voice_incoming)) {
     channel(context)
-    val answer = withNonce(context, link, timeoutMs)
+    val answer = link?.let { withNonce(context, it, timeoutMs) }
     showing = ring
     val full = Intent(context, IncomingCallActivity::class.java)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
-      .putExtra(EXTRA_RING, ring).putExtra(EXTRA_CALLER, caller).putExtra(EXTRA_ANSWER, answer).putExtra(EXTRA_DECLINE, decline)
+      .putExtra(EXTRA_LABEL, label).putExtra(EXTRA_RING, ring).putExtra(EXTRA_CALLER, caller).putExtra(EXTRA_ANSWER, answer).putExtra(EXTRA_DECLINE, decline)
     val fullScreen = PendingIntent.getActivity(context, id(ring), full, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val accept = PendingIntent.getActivity(
+    val accept = if (answer == null) null else PendingIntent.getActivity(
       context, id(ring) + 1,
       Intent(Intent.ACTION_VIEW, Uri.parse(answer)).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -97,8 +98,11 @@ object VoiceRinging {
     val notification = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(if (icon != 0) icon else android.R.drawable.sym_call_incoming)
       .setContentTitle(caller)
-      .setContentText(context.getString(R.string.voice_incoming))
-      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept))
+      .setContentText(label)
+      .apply {
+        if (accept == null) addAction(android.R.drawable.ic_menu_close_clear_cancel, context.getString(R.string.voice_decline), decline)
+        else setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept))
+      }
       .setFullScreenIntent(fullScreen, true)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)

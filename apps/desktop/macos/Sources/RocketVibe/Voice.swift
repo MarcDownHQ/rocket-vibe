@@ -1061,7 +1061,9 @@ struct BackgroundCallCard: View {
                 Spacer()
                 Button(L("voice_session.decline"), role: .destructive) { app.declineBackgroundCall(call) }
                     .foregroundStyle(Color.red)
-                if call.phoneOnly {
+                if call.declineOnly {
+                    Text(L("call.decline_only"))
+                } else if call.phoneOnly {
                     Button(L("wa.call_on_phone")) { app.ignoreBackgroundCall(call) }
                         .keyboardShortcut(.defaultAction)
                 } else {
@@ -1069,7 +1071,7 @@ struct BackgroundCallCard: View {
                         let title = L("call.window_title", ["room": call.caller])
                         Task {
                             if let link = await app.answerBackgroundCall(call), let url = URL(string: link) {
-                                await CallWindow.showAnswered(url, rid: call.rid, title: title, app: app)
+                                CallWindow.showAnswered(url, rid: call.rid, title: title, app: app)
                             }
                         }
                     }
@@ -1094,7 +1096,9 @@ struct RingingCallCard: View {
                 Spacer()
                 Button(L("voice_session.decline"), role: .destructive) { app.declineCall(call) }
                     .foregroundStyle(Color.red)
-                if app.answeredOnPhone(call) {
+                if call.declineOnly {
+                    Text(L("call.decline_only"))
+                } else if app.answeredOnPhone(call) {
                     Button(L("wa.call_on_phone")) { app.ignoreCall() }
                         .keyboardShortcut(.defaultAction)
                 } else {

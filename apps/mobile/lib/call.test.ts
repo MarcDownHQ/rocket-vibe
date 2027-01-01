@@ -78,6 +78,7 @@ test("a call's chat is the room it was opened from, else a Mattermost plugin cal
   assert.equal(callRoom('mmcalls:ch1',''),'ch1');
   assert.equal(callRoom('mmcalls:',undefined),null);
   assert.equal(callRoom('abc123',undefined),null);
+  assert.equal(callRoom('teams-ring:c', 'teams-ring:c'), null);
 });
 
 test('a native call shows a camera or screen button only where the engine says the call takes it',()=>{

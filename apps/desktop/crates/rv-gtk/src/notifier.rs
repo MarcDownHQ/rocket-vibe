@@ -495,10 +495,10 @@ impl Notifier {
 
     /// A call ringing in direct room `rid`: Accept and Decline where the
     /// notification server takes actions, else a click opens its call card.
-    pub fn show_call(self: &Rc<Self>, rid: &str, message: &str, caller: &str) {
+    pub fn show_call(self: &Rc<Self>, rid: &str, message: &str, caller: &str, decline_only: bool) {
         self.withdraw_call();
         let generation = self.call_generation.get();
-        let body = t("voice_session.incoming");
+        let body = t(if decline_only { "call.decline_only" } else { "voice_session.incoming" });
         let Some(connection) = self.connection.clone() else {
             if rv_native::available() {
                 rv_native::show(&rv_native::Toast { room: rid, message, title: caller, body, ..Default::default() });
@@ -513,14 +513,15 @@ impl Notifier {
             self.call.replace(Some((rid.to_owned(), 0)));
             return;
         };
-        let actions = vec![
+        let mut actions = vec![
             "default".to_owned(),
             t("notify.open").to_owned(),
             "decline".to_owned(),
             t("voice_session.decline").to_owned(),
-            "accept".to_owned(),
-            t("voice_session.accept").to_owned(),
         ];
+        if !decline_only {
+            actions.extend(["accept".to_owned(), t("voice_session.accept").to_owned()]);
+        }
         let mut hints: HashMap<String, glib::Variant> = HashMap::new();
         hints.insert("desktop-entry".into(), crate::APP_ID.to_variant());
         hints.insert("urgency".into(), 1u8.to_variant());

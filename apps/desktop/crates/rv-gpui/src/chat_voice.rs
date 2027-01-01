@@ -684,7 +684,7 @@ impl ChatPage {
                 let _ = page.update(cx, |page, cx| page.answer_voice(&id, &room, answer, window, cx));
             };
             let body = tf("voice_session.incoming_from", &[("name", &ring.caller)]);
-            self.voice.prompt = Some((ring.id, ring_prompt(body, None, answer, window, cx)));
+            self.voice.prompt = Some((ring.id, ring_prompt(body, Some("voice_session.accept"), answer, window, cx)));
         }
         let direct = snapshot.room.as_deref().is_some_and(|rid| self.direct(rid));
         // Do not disturb: the prompt shows, silently, as the server rings no device.

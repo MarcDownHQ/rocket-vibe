@@ -107,6 +107,7 @@ pub struct ShareQuality {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct RingingCall {
+    pub decline_only: bool,
     pub rid: String,
     pub call_id: String,
     pub caller_id: String,
@@ -927,6 +928,7 @@ impl Chat {
     /// The call ringing here, started by the other member of a direct room.
     pub fn incoming_call(&self) -> Option<RingingCall> {
         self.session.incoming_call().map(|c| RingingCall {
+            decline_only: c.decline_only,
             rid: c.rid,
             call_id: c.call_id,
             caller_id: c.caller_id,

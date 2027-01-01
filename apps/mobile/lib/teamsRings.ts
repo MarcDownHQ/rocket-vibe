@@ -27,6 +27,7 @@ export class TeamsRings {
   private notification: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly seen = new Set<string>();
+  private readonly ended = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly system: System;
 
@@ -60,7 +61,12 @@ export class TeamsRings {
     if (source.identity.kind !== 'teams' || event.collection !== CALL_COLLECTION) return;
     const push = event.args[0] as CallPush;
     const { origin, accountId: user } = source.identity;
+    const key = JSON.stringify([origin, user, push.callId]);
     if (push.kind === 'moved') {
+      if (push.callId !== null) {
+        this.ended.add(key);
+        if (this.ended.size > 200) this.ended.delete(this.ended.values().next().value!);
+      }
       source.callSignal?.(event);
       if (this.current && this.matches(source) && (push.callId === null || push.callId === this.current.ring.messageId)) {
         if (source !== this.current.source) this.current.source.callSignal?.(event);
@@ -68,8 +74,7 @@ export class TeamsRings {
       }
       return;
     }
-    const key = JSON.stringify([origin, user, push.callId]);
-    if (this.current || this.seen.has(key)) return;
+    if (this.current || this.seen.has(key) || this.ended.has(key)) return;
     if (source !== this.front && !this.system.enabled(origin)) return;
     const signal = source.callSignal?.(event);
     if (signal?.kind !== 'ring') return;
@@ -108,7 +113,7 @@ export class TeamsRings {
 
   accept(id: string): boolean {
     const current = this.current;
-    if (!current || current.ring.id !== id || current.ring.answering) return false;
+    if (!current || current.ring.id !== id || current.ring.answering || current.ring.declineOnly) return false;
     if (current.ring.until <= Date.now()) {
       this.clear();
       return false;

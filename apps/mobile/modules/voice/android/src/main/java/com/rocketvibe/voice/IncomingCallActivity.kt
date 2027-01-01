@@ -36,7 +36,7 @@ class IncomingCallActivity : Activity() {
     }
     val ring = intent.getStringExtra(VoiceRinging.EXTRA_RING) ?: return finish()
     val caller = intent.getStringExtra(VoiceRinging.EXTRA_CALLER).orEmpty()
-    val answer = intent.getStringExtra(VoiceRinging.EXTRA_ANSWER) ?: return finish()
+    val answer = intent.getStringExtra(VoiceRinging.EXTRA_ANSWER)
     @Suppress("DEPRECATION")
     val decline = intent.getParcelableExtra<PendingIntent>(VoiceRinging.EXTRA_DECLINE)
     VoiceRinging.attach(this)
@@ -54,7 +54,7 @@ class IncomingCallActivity : Activity() {
       text = caller; textSize = 30f; setTextColor(Color.parseColor("#F3F0FF")); gravity = Gravity.CENTER
     })
     root.addView(TextView(this).apply {
-      text = getString(R.string.voice_incoming); textSize = 16f; setTextColor(Color.parseColor("#A79FC8"))
+      text = intent.getStringExtra(VoiceRinging.EXTRA_LABEL) ?: getString(R.string.voice_incoming); textSize = 16f; setTextColor(Color.parseColor("#A79FC8"))
       gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(64))
     })
     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -69,7 +69,7 @@ class IncomingCallActivity : Activity() {
       VoiceRinging.cancel(this, ring)
       finish()
     }.apply { contentDescription = getString(R.string.voice_decline) })
-    actions.addView(button("✓", "#3ED67F") { answer(ring, answer) }.apply { contentDescription = getString(R.string.voice_accept) })
+    if (answer != null) actions.addView(button("✓", "#3ED67F") { answer(ring, answer) }.apply { contentDescription = getString(R.string.voice_accept) })
     root.addView(actions, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     setContentView(root)
   }

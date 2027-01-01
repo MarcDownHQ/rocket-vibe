@@ -12,6 +12,7 @@ const caller = '8:orgid:caller';
 const event = (evt: number, id = 'c-1') => {
   const cp = evt === 107 ? {
     callNotification: { from: { id: caller, displayName: 'Ada' }, links: { attach: 'https://x/attach' } },
+    conversationInvitation: { conversationController: 'https://x/conv' },
     debugContent: { callId: id },
   } : { correlationId: id };
   const push = callPush({ body: { evt, cp: gzipSync(JSON.stringify(cp)).toString('base64') } });
@@ -132,4 +133,42 @@ test('disabling reception clears the system ring and still allows foreground cal
   rings.foreground(null);
   assert.equal(rings.read(), null);
   assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1']);
+});
+
+test('a late invitation stays over after handoff while another account and the next call still ring', t => {
+  const { rings, back, front, other } = setup(t);
+  rings.receive(back, event(116, 'late'));
+  t.mock.timers.tick(400);
+  rings.foreground(front);
+  rings.receive(front, event(107, 'late'));
+  assert.equal(rings.read(), null);
+  assert.deepEqual(front.received, []);
+  t.mock.timers.tick(600);
+  rings.receive(front, event(107, 'next'));
+  assert.equal(rings.prompt()?.messageId, 'next');
+  rings.receive(front, event(115, 'next'));
+  rings.receive(other, event(107, 'late'));
+  assert.equal(rings.read()?.user, other.identity.accountId);
+});
+
+test('the most recent 200 distinct ends are remembered', t => {
+  const { rings, back } = setup(t);
+  for (let i = 0; i <= 200; i++) rings.receive(back, event(115, String(i)));
+  rings.receive(back, event(116, '200'));
+  rings.receive(back, event(107, '1'));
+  assert.equal(rings.read(), null);
+  rings.receive(back, event(107, '0'));
+  assert.equal(rings.read()?.messageId, '0');
+});
+
+test('an invitation without an answer still rings and can only be declined', t => {
+  const { rings, back, actions } = setup(t);
+  const offer = event(107);
+  const push = offer.args[0]!;
+  assert.ok(push.kind === 'ring');
+  rings.receive(back, { ...offer, args: [{ ...push, callerMri: '4:+15550100', callerName: null, answer: null }] });
+  assert.equal(rings.read()?.callerName, '+15550100');
+  assert.equal(rings.accept('teams-1'), false);
+  rings.decline('teams-1');
+  assert.equal(actions.at(-1), 'decline teams-ring:c-1');
 });

@@ -180,11 +180,11 @@ class VoiceModule : Module() {
     AsyncFunction("consumeRingNonce") { nonce: String ->
       appContext.reactContext?.let { VoiceRinging.consumeNonce(it, nonce) } ?: false
     }
-    AsyncFunction("ringTeams") { id: String, caller: String, timeoutMs: Long ->
+    AsyncFunction("ringTeams") { id: String, caller: String, timeoutMs: Long, declineOnly: Boolean, label: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       val intent = Intent(declineAction).setPackage(context.packageName).putExtra(VoiceRinging.EXTRA_RING, id)
       val decline = PendingIntent.getBroadcast(context, id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-      VoiceRinging.show(context, id, caller, "rocketvibe://call-ring/$id", decline, timeoutMs)
+      VoiceRinging.show(context, id, caller, if (declineOnly) null else "rocketvibe://call-ring/$id", decline, timeoutMs, label)
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("dismissRing") { ring: String ->
       appContext.reactContext?.let { VoiceRinging.cancel(it, ring) }

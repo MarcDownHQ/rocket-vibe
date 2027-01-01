@@ -81,6 +81,8 @@ export type CallSocket = {
   answerable?: Map<string, TeamsAnswering>;
 };
 
+export const TEAMS_RING_PREFIX = 'teams-ring:';
+
 export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: string, me: string, socket?: CallSocket): NativeCalls {
   const url = async (rid: string): Promise<string> => {
     const known = rooms.entries.get(rid);
@@ -89,6 +91,7 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     return channelLink(rid, str(known.entry, 'displayName') ?? rid, group, tenant);
   };
   const join = async (id: string): Promise<string> => {
+    if (id.startsWith(TEAMS_RING_PREFIX)) throw new Error('call_not_answerable');
     if (id.startsWith('https://')) {
       if (!callAllowed(id)) throw new Error('call_url_invalid');
       return id;
