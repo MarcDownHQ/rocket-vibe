@@ -21,8 +21,8 @@ use crate::style::readable;
 use crate::ui::{self, MenuItem, Tasks, icon_button};
 
 /// One step of zoom, and the most there is, from the picture whole in its room.
-const STEP: f32 = 1.25;
-const MOST: f32 = 12.;
+pub(crate) const STEP: f32 = 1.25;
+pub(crate) const MOST: f32 = 12.;
 /// How often a picture on screen is checked to be still allowed.
 const WATCH: u64 = 500;
 
@@ -229,7 +229,7 @@ impl Viewer {
 }
 
 /// Fit the whole picture at zoom 1, then keep the pan within its edges.
-fn placed(room: Bounds<Pixels>, real: Size<DevicePixels>, zoom: f32, pan: Point<Pixels>) -> Bounds<Pixels> {
+pub(crate) fn placed(room: Bounds<Pixels>, real: Size<DevicePixels>, zoom: f32, pan: Point<Pixels>) -> Bounds<Pixels> {
     let (width, height) = (real.width.0.max(1) as f32, real.height.0.max(1) as f32);
     let whole = (f32::from(room.size.width) / width).min(f32::from(room.size.height) / height);
     let drawn = size(px(width * whole * zoom), px(height * whole * zoom));
@@ -242,7 +242,7 @@ fn placed(room: Bounds<Pixels>, real: Size<DevicePixels>, zoom: f32, pan: Point<
 }
 
 /// The pan after a zoom by `by` that leaves in place what is under `at`, from the middle.
-fn zoomed(pan: Point<Pixels>, at: Point<Pixels>, by: f32) -> Point<Pixels> {
+pub(crate) fn zoomed(pan: Point<Pixels>, at: Point<Pixels>, by: f32) -> Point<Pixels> {
     at - (at - pan) * by
 }
 
