@@ -106,6 +106,16 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         fallback();
         return None;
     }
+    let window = adw::Window::builder()
+        .title(tf("call.native_title", &[("room", title)]))
+        .default_width(720)
+        .default_height(600)
+        .build();
+    crate::style::watch_window(&window);
+    Some(show(window, call, title, names, Rc::new(fallback)))
+}
+
+fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc<dyn Fn()>) -> Opened {
     let wait_for_peer = matches!(&call, Call::WhatsApp(..));
     let outgoing = match &call {
         Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
@@ -117,12 +127,6 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         _ => false,
     };
     let voice = VoiceController::new();
-    let window = adw::Window::builder()
-        .title(tf("call.native_title", &[("room", title)]))
-        .default_width(720)
-        .default_height(600)
-        .build();
-    crate::style::watch_window(&window);
     let room = gtk::Label::builder()
         .label(title)
         .css_classes(["room-title"])
@@ -194,7 +198,6 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         sharer: Rc::new(RefCell::new(String::new())),
         picker: RefCell::default(),
     });
-    let fallback: Rc<dyn Fn()> = Rc::new(fallback);
     let bar = Rc::new(bar);
 
     let v = voice.clone();
@@ -348,7 +351,7 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
         }
     });
     window.present();
-    Some(Opened { window, voice, header, side })
+    Opened { window, voice, header, side }
 }
 
 struct State {
