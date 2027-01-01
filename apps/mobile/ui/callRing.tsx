@@ -91,7 +91,7 @@ export function CallRingHost() {
         if (ring?.replacing) return answerWaiting(ring.id);
         if (ring && !teamsRings.accept(ring.id)) return;
         ringer.stop();
-        router.push({ pathname: '/call/[callId]', params: { callId: shown.callId, rid: shown.rid, account: callContext(client), incoming: ring?.id } });
+        router.push({ pathname: '/call/[callId]', params: { callId: shown.callId, rid: shown.rid, account: callContext(client), incoming: ring?.id, ...(ring ? { title: caller.name } : {}) } });
       }}
       onDecline={() => {
         if (ring) return teamsRings.decline(ring.id);
