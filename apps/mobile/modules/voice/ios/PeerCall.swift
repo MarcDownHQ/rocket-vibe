@@ -47,6 +47,9 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   private var tracks = [Bool: LKRTCVideoTrack]()
   private var senders = [Bool: LKRTCRtpSender]()
   private let capture = VideoCapture()
+  /// What the media server of the current connection takes of this side's screen, and what its sender was last held to.
+  private var ceiling = Ceiling()
+  private var held = (Ceiling(), 1.0)
   private var levels = [String: Double]()
   private var micOn = true
   private var micCarries = false
@@ -187,6 +190,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     channel = nil
     queued.removeAll()
     senders.removeAll()
+    (ceiling, held) = (Ceiling(), (Ceiling(), 1))
     pendingOffer = false
   }
 
@@ -381,6 +385,10 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     if on == (tracks[screen] != nil) { return }
     let pc = try peer()
     if on {
+      if screen {
+        ceiling = Ceiling()
+        capture.onSecond = { [weak self] in self?.holdDown(false) }
+      }
       let track = try await capture.start(screen, height, fps)
       guard !closed, pc === connection else { capture.stop(screen); throw NativeFailure("call_closed") }
       tracks[screen] = track
@@ -397,6 +405,34 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     if handle == 0 && config["videoUpFront"] as? Bool != true { try await localOffer() }
   }
 
+  /// Keeps this side's shared screen to what the media server takes, with `fresh` a complete picture going at once.
+  func screenWanted(_ wanted: Ceiling, _ fresh: Bool) {
+    ceiling = wanted
+    holdDown(fresh)
+  }
+
+  /// The screen sent within the ceiling, as its size and its sender change; an
+  /// encoding that starts again begins with a complete picture.
+  private func holdDown(_ fresh: Bool) {
+    guard tracks[true] != nil, let sender = senders[true], let size = capture.size else { return }
+    let next = (ceiling, ceiling.scale(size.0, size.1))
+    if !fresh && next == held { return }
+    held = next
+    let set = { (on: Bool) in
+      let parameters = sender.parameters
+      for encoding in parameters.encodings {
+        encoding.isActive = on
+        encoding.scaleResolutionDownBy = NSNumber(value: next.1)
+        encoding.maxFramerate = next.0.rate.flatMap { $0 > 0 ? NSNumber(value: $0) : nil }
+        encoding.maxBitrateBps = next.0.kilobits.flatMap { $0 > 0 ? NSNumber(value: $0 * 1000) : nil }
+      }
+      sender.parameters = parameters
+    }
+    if fresh && !ceiling.paused { set(false) }
+    set(!ceiling.paused)
+    if !ceiling.paused { capture.again() }
+  }
+
   private func stopVideo(_ share: Bool) {
     guard tracks.removeValue(forKey: share) != nil else { return }
     capture.stop(share)
@@ -406,6 +442,7 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
     stopVideo(false)
     stopVideo(true)
     senders.removeAll()
+    (ceiling, held) = (Ceiling(), (Ceiling(), 1))
     channel?.close()
     channel = nil
     settle()
@@ -477,16 +514,72 @@ final class PeerCall: NSObject, LKRTCPeerConnectionDelegate, LKRTCDataChannelDel
   nonisolated func peerConnection(_: LKRTCPeerConnection, didRemove _: [LKRTCIceCandidate]) {}
 }
 
+/// The last picture of a shared screen, which goes again while nothing new
+/// comes: whoever joins then would see nothing of a still one.
+private final class LastPicture: @unchecked Sendable {
+  private let lock = NSLock()
+  private let give: (CVPixelBuffer, UInt64) -> Void
+  private var image: CVPixelBuffer?
+  private var taken: UInt64 = 0
+
+  init(give: @escaping (CVPixelBuffer, UInt64) -> Void) { self.give = give }
+
+  var size: (Int, Int)? {
+    lock.lock()
+    defer { lock.unlock() }
+    return image.map { (CVPixelBufferGetWidth($0), CVPixelBufferGetHeight($0)) }
+  }
+
+  func take(_ image: CVPixelBuffer) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.image = image
+    taken = DispatchTime.now().uptimeNanoseconds
+    give(image, taken)
+  }
+
+  func again(after still: UInt64) {
+    lock.lock()
+    defer { lock.unlock() }
+    let now = DispatchTime.now().uptimeNanoseconds
+    guard let image, now - taken >= still else { return }
+    taken = now
+    give(image, now)
+  }
+}
+
 @MainActor
 final class VideoCapture {
+  private static let still: UInt64 = 1_000_000_000
   private var capture: LKRTCCameraVideoCapturer?
+  private var last: LastPicture?
+  private var repeating: Task<Void, Never>?
+  /// Called every second while the screen is captured.
+  var onSecond: (() -> Void)?
+  /// The size of the screen captured, once a picture came.
+  var size: (Int, Int)? { last?.size }
+
+  /// The screen's last picture once more, now.
+  func again() { last?.again(after: 0) }
+
   func start(_ screen: Bool, _ height: Int, _ fps: Int) async throws -> LKRTCVideoTrack {
     let source = PeerCall.factory.videoSource(forScreenCast: screen)
     if screen {
       let capturer = LKRTCVideoCapturer(delegate: source)
-      try await ScreenShare.shared.start(height, fps) { image in
+      let last = LastPicture { image, at in
         source.capturer(capturer, didCapture: LKRTCVideoFrame(buffer: LKRTCCVPixelBuffer(pixelBuffer: image),
-                           rotation: ._0, timeStampNs: Int64(DispatchTime.now().uptimeNanoseconds)))
+                           rotation: ._0, timeStampNs: Int64(at)))
+      }
+      try await ScreenShare.shared.start(height, fps) { image in last.take(image) }
+      self.last = last
+      repeating?.cancel()
+      repeating = Task { @MainActor [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(nanoseconds: Self.still)
+          guard let self, !Task.isCancelled else { return }
+          last.again(after: Self.still)
+          self.onSecond?()
+        }
       }
     } else {
       source.adaptOutputFormat(toWidth: Int32(height * 16 / 9), height: Int32(height), fps: Int32(fps))
@@ -501,7 +594,11 @@ final class VideoCapture {
     return PeerCall.factory.videoTrack(with: source, trackId: UUID().uuidString)
   }
   func stop(_ share: Bool) {
-    if share { ScreenShare.shared.stop() }
+    if share {
+      repeating?.cancel()
+      (repeating, last) = (nil, nil)
+      ScreenShare.shared.stop()
+    }
     else { capture?.stopCapture(); capture = nil }
   }
 }

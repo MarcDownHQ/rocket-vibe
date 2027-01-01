@@ -642,6 +642,8 @@ object VoiceEngine {
 
   fun sendData(data: ByteArray) { jitsi?.sendData(data) }
 
+  internal fun screenWanted(ceiling: Ceiling, fresh: Boolean) { jitsi?.screenWanted(ceiling, fresh) }
+
   /** A call the app's WhatsApp engine carries (its socket at `address`): its audio, and its video beside it. */
   fun connectPcm(callId: String, address: String, title: String): Boolean =
     connectNative(callId, title) { it.startPcm(address) }

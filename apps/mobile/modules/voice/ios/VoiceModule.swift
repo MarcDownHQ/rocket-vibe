@@ -83,6 +83,9 @@ public final class VoiceModule: Module {
     AsyncFunction("offerRejected") { () async throws in try await self.engine.peer?.offerRejected() }
     AsyncFunction("offerAgain") { () async throws in try await self.engine.peer?.offerAgain() }
     AsyncFunction("newOffer") { () async throws in try await self.engine.peer?.newOffer() }
+    AsyncFunction("screenWanted") { (blocks: Int?, rate: Int?, kilobits: Int?, fresh: Bool) async in
+      await self.engine.peer?.screenWanted(Ceiling(blocks: blocks, rate: rate, kilobits: kilobits), fresh)
+    }
     AsyncFunction("sendData") { (bytes: [Int]) async in await self.engine.peer?.send(Data(bytes.map { UInt8(clamping: $0) })) }
     AsyncFunction("remoteRoster") { (members: [Fields]) async in await self.engine.roster(members) }
     AsyncFunction("remoteVideos") { (videos: [Fields]) async in await self.engine.peer?.videos(videos) }

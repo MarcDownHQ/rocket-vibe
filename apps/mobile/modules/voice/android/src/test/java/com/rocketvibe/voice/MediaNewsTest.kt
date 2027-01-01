@@ -50,4 +50,14 @@ class MediaNewsTest {
     assertEquals(listOf(1920, 0), told.map { it["width"] })
     assertEquals(listOf(false, false), told.map { it["own"] })
   }
+
+  @Test fun whatComesOfAHostedScreenIsToldEverySecond() {
+    val screen = { pictures: Int -> listOf(Stat("V", "inbound-rtp", mapOf("trackIdentifier" to "their-screen", "framesDecoded" to pictures.toLong(), "packetsReceived" to 9L))) }
+    news.look(screen(0), null, emptySet(), 0, hosted = true)
+    news.look(screen(0), null, setOf("their-screen"), 0)
+    assertTrue(told.isEmpty())
+    for (at in 0L..2_100L step 300) news.look(screen((at / 300).toInt()), null, setOf("their-screen"), at, hosted = true)
+    assertEquals(listOf(0.0, 4.0), told.filter { it["kind"] == "screen" }.map { it["pictures"] })
+    assertEquals(9.0, told.first()["packets"])
+  }
 }

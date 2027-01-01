@@ -25,12 +25,18 @@ internal class MediaNews(private val tell: (Map<String, Any?>) -> Unit) {
 
   private var before = Totals()
   private var sampledAt: Long? = null
+  private var lookedAt: Long? = null
   private val showing = HashMap<Boolean, Boolean>()
 
   fun state(name: String) = tell(mapOf("kind" to "state", "state" to name.lowercase(Locale.ROOT)))
 
-  /** [own] is this side's screen track, [theirs] the others'. */
-  @Synchronized fun look(stats: Collection<Stat>, own: String?, theirs: Set<String>, now: Long) {
+  /** [own] is this side's screen track, [theirs] the others'; what comes of theirs is told every second with [hosted], in a call a media server carries. */
+  @Synchronized fun look(stats: Collection<Stat>, own: String?, theirs: Set<String>, now: Long, hosted: Boolean = false) {
+    if (hosted && theirs.isNotEmpty() && lookedAt.let { it == null || now - it >= LOOK_MS }) {
+      lookedAt = now
+      val screen = stats.filter { it.type == "inbound-rtp" && it.text("trackIdentifier") in theirs }
+      tell(mapOf("kind" to "screen", "pictures" to screen.sumOf { it.number("framesDecoded") }, "packets" to screen.sumOf { it.number("packetsReceived") }))
+    }
     val sources = stats.filter { it.type == "media-source" && own != null && it.text("trackIdentifier") == own }.map { it.id }.toSet()
     val sent = stats.filter { it.type == "outbound-rtp" && it.text("mediaSourceId") in sources }.firstNotNullOfOrNull(::picture)
     val received = stats.filter { it.type == "inbound-rtp" && it.text("trackIdentifier") in theirs }.firstNotNullOfOrNull(::picture)
@@ -91,6 +97,7 @@ internal class MediaNews(private val tell: (Map<String, Any?>) -> Unit) {
 
   private companion object {
     const val EVERY_MS = 10_000L
+    const val LOOK_MS = 1_000L
     /** The mean energy under which a sound counts as silence: -60 dB of full scale. */
     const val SILENCE = 1e-6
   }

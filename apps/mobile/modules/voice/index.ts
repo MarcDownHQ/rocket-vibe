@@ -73,6 +73,8 @@ type Bridge={
   newOffer():Promise<void>;
   /** A binary message on such a call's data channel, sent once it opens (bytes 0 to 255). */
   sendData(data:number[]):Promise<void>;
+  /** Keeps this side's shared screen to what a media server takes (`ScreenWish`). */
+  screenWanted?(blocks:number|null,rate:number|null,kilobits:number|null,fresh:boolean):Promise<void>;
   /**
    * A call the app's WhatsApp engine carries (its socket at `address`, `host:port#token`): its audio,
    * and its camera or screen both ways when the engine takes a video connection. False when this build cannot.
