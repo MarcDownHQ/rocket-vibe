@@ -200,6 +200,7 @@ impl Gate {
 pub struct Mix {
     /// The microphone reaches the room (on, not deafened, not settling).
     sending: AtomicBool,
+    program: Mutex<Option<crate::screen_audio::Program>>,
     deafened: AtomicBool,
     denoise: AtomicBool,
     input_volume: Float,
@@ -269,6 +270,7 @@ impl Mix {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             sending: AtomicBool::new(true),
+            program: Mutex::default(),
             deafened: AtomicBool::new(false),
             denoise: AtomicBool::new(true),
             input_volume: Float::new(1.0),
@@ -294,6 +296,20 @@ impl Mix {
     /// One remote 10 ms frame (48 kHz stereo i16) to play, for a call carried as raw PCM.
     pub fn play(&self, identity: &str, samples: &[i16]) {
         self.receive(identity, identity, true, samples, true);
+    }
+
+    pub fn stop_program(&self) {
+        *lock(&self.program) = None;
+    }
+
+    pub fn start_program(&self, fake: bool, source: Option<&str>) {
+        let mut program = lock(&self.program);
+        if program.is_none() {
+            *program = crate::screen_audio::Program::start(fake, source);
+            if program.is_none() {
+                crate::error("screen_audio_unavailable");
+            }
+        }
     }
 
     pub fn set_sending(&self, on: bool) {
@@ -605,6 +621,9 @@ impl Audio {
             while let Some(mut samples) = received.recv().await {
                 if let Some(newer) = shed(&mut received, &stats.stats) {
                     samples = newer;
+                }
+                if let Some(program) = lock(&stats.program).as_ref() {
+                    program.mix(&mut samples);
                 }
                 if let Some(tap) = lock(&stats.tap).as_ref() {
                     let _ = tap.send(samples.clone());

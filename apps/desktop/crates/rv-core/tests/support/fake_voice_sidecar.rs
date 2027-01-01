@@ -253,6 +253,9 @@ fn main() {
                 publish(&me, &peer, &listed);
             }
             Command::ConnectPcm { .. } | Command::SendData { .. } => {}
+            Command::SetScreenSound { enabled } => {
+                emit(Event::Data { data: format!("sound {enabled}").into_bytes() });
+            }
             Command::ScreenWanted { blocks, rate, bits, fresh } => {
                 let told = format!("wanted {blocks:?} {rate:?} {bits:?} {fresh}");
                 emit(Event::Data { data: told.into_bytes() });

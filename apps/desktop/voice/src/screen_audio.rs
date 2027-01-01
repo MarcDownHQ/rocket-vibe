@@ -19,9 +19,10 @@
 use livekit::webrtc::audio_frame::AudioFrame;
 use livekit::webrtc::audio_source::AudioSourceOptions;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
-use std::sync::Arc;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const RATE: u32 = 48_000;
@@ -64,7 +65,7 @@ pub fn start(fake: bool, with_call: bool, only: Option<u32>) -> Option<ScreenAud
     let (pusher_stop, pusher_source) = (stop.clone(), source.clone());
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || push(&pusher_stop, &pusher_source, &runtime, &received));
-    capture(stop.clone(), fake, with_call, only, move |chunk| samples.send(chunk).is_ok());
+    capture(stop.clone(), fake, with_call, only, move |chunk| samples.send(chunk).is_ok(), || {});
     Some(ScreenAudio { stop, source })
 }
 
@@ -74,6 +75,7 @@ fn capture(
     with_call: bool,
     only: Option<u32>,
     samples: impl Fn(Vec<i16>) -> bool + Send + 'static,
+    ended: impl FnOnce() + Send + 'static,
 ) {
     std::thread::spawn(move || {
         if fake {
@@ -81,7 +83,67 @@ fn capture(
         } else if let Err(error) = capture::run(&capture_stop, with_call, only, &samples) {
             eprintln!("rv-voice: screen audio unavailable: {error}");
         }
+        if !capture_stop.load(Ordering::SeqCst) {
+            ended();
+        }
     });
+}
+
+#[derive(Default)]
+pub struct Program {
+    stop: Arc<AtomicBool>,
+    pending: Arc<Mutex<VecDeque<i16>>>,
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Program {
+    pub fn start(fake: bool, source: Option<&str>) -> Option<Self> {
+        let fake = fake && std::env::var("RV_VOICE_SCREEN_AUDIO").as_deref() != Ok("capture");
+        let only = source.and_then(crate::video::window_process);
+        #[cfg(windows)]
+        if !fake
+            && source.is_some_and(|id| id.starts_with("window:"))
+            && only.is_none_or(|pid| call_processes().contains(&pid))
+        {
+            return None;
+        }
+        if !fake && !cfg!(any(windows, target_os = "linux")) {
+            return None;
+        }
+        let program = Self::default();
+        let pending = program.pending.clone();
+        capture(
+            program.stop.clone(),
+            fake,
+            false,
+            only,
+            move |chunk| {
+                Self::queue(&mut pending.lock().unwrap(), &chunk);
+                true
+            },
+            || crate::error("screen_audio_unavailable"),
+        );
+        Some(program)
+    }
+
+    fn queue(pending: &mut VecDeque<i16>, stereo: &[i16]) {
+        pending.extend(stereo.as_chunks::<2>().0.iter().map(|p| ((i32::from(p[0]) + i32::from(p[1])) / 2) as i16));
+        let excess = pending.len().saturating_sub(5 * FRAME as usize);
+        pending.drain(..excess);
+    }
+
+    pub fn mix(&self, microphone: &mut [i16]) {
+        let mut pending = self.pending.lock().unwrap();
+        let count = microphone.len().min(pending.len());
+        for (voice, sound) in microphone.iter_mut().zip(pending.drain(..count)) {
+            *voice = voice.saturating_add(sound);
+        }
+    }
 }
 
 /// 10 ms frames to LiveKit, paced in real time by `capture_frame`.
@@ -135,7 +197,6 @@ fn tone(stop: &AtomicBool, samples: &dyn Fn(Vec<i16>) -> bool) {
 #[cfg(windows)]
 mod capture {
     use super::*;
-    use std::collections::VecDeque;
     use wasapi::{AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat, initialize_mta};
 
     pub(super) fn run(
@@ -187,7 +248,6 @@ mod capture {
     use std::io::Read;
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
-    use std::sync::Mutex;
 
     /// `RV_SCREEN_AUDIO_BIN`, else beside this executable, else in the
     /// AppImage's `bin` (sharun runs this sidecar through its loader), as the
