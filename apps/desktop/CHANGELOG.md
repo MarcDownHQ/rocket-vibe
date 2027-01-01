@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- When someone is presenting in a Teams call, you can now cancel or choose “Share instead” before replacing their screen.
 - On Linux and Windows, you can turn on computer sound after Teams accepts your screen share. Muting the microphone or deafening pauses both sources. Sound starts off for each new share. A Windows window share includes just that app’s sound. Other shares include all other apps.
 - During a Teams call, choose End and answer to switch to a new caller. If Teams refuses the new invitation, your first call stays connected with its microphone setting unchanged.
 - If someone else calls on Teams while a call is ringing, their call appears next if they are still waiting. Otherwise you get a missed-call notice unless you answered elsewhere.
