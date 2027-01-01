@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, mock, test, type TestContext } from 'node:test';
 
 import type { Doc } from './calling.ts';
+import { messages } from './datachannel.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, Microphone, otherSide, placeExternalCall, Retry, type CallDeps } from './running.ts';
-import { leftHere, type ExternalCallEngine, type ShareEnd } from '@rocket-vibe/provider-api/calls';
+import type { MediaNews } from '@rocket-vibe/provider-api/callRecord';
+import { leftHere, type ExternalCallEngine, type ScreenWish, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -29,10 +31,15 @@ async function placed(hosted = false) {
   let offer: (sdp: string) => void = () => {};
   let sent: (now: { camera: boolean; screen: boolean }) => void = () => {};
   let route: string | null = 'https://t/';
-  let media: (news: { kind: 'state'; state: string }) => void = () => {}, up: (now: boolean) => void = () => {};
+  let media: (news: MediaNews) => void = () => {}, up: (now: boolean) => void = () => {};
   let restart: (fresh: boolean) => void = () => {};
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
   const window = { members: [] as string[], screens: [] as string[] };
+  /** The sources asked of the media server on the data channel. */
+  const wanted: unknown[] = [];
+  /** What the engine was told the media server takes of this side's screen. */
+  const taken: ScreenWish[] = [];
+  let data: (frame: Uint8Array) => void = () => {};
   const shares = async (on: boolean) => {
     share.on = on;
     sent({ camera: false, screen: on });
@@ -75,6 +82,9 @@ async function placed(hosted = false) {
     offerAgain: async () => { said.push('again'); },
     offers: (listener) => { offer = listener; restart = (fresh) => listener(OFFER, { restart: !fresh, fresh }); return () => {}; },
     media: (listener) => { media = listener; return () => {}; },
+    sendData: async (data) => { for (const m of messages(data)) if (m.type === 'sr') wanted.push(at(m, 'controlVideoStreaming.controlInfo.sourceId')); },
+    screenWanted: async (wish) => { taken.push(wish); },
+    data: (listener) => { data = listener; return () => {}; },
     signalling: async (now) => { said.push(now ? 'reachable' : 'unreachable'); },
     answer: async () => { said.push('answered'); },
     answerOffer: async (_sdp, renewal) => { said.push(renewal?.fresh ? 'fresh answer' : 'answer'); return OFFER; },
@@ -108,6 +118,10 @@ async function placed(hosted = false) {
     moves: (address: string | null) => { route = address; },
     socket: async (now: boolean) => { up(now); await settle(); },
     mediaIs: (state: string) => media({ kind: 'state', state }),
+    screenIs: (pictures: number, packets: number) => media({ kind: 'screen', pictures, packets }),
+    wanted,
+    taken,
+    hears: (frame: Uint8Array) => data(frame),
     restarts: async (fresh: boolean) => { restart(fresh); await settle(); },
     told: (path: string, address: string) => asked(path).filter((body) => JSON.stringify(body).includes(address)).length,
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
@@ -436,6 +450,9 @@ describe('a Teams call ringing, muted, offering', () => {
 const HELD = ANSWER.replace('a=sendrecv', 'a=inactive');
 const SHARING = `${ANSWER}m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\na=rtpmap:102 H264/90000\r\na=sendonly\r\n`;
 
+/** A media server's offer: a screen's section and the data channel its requests go on. */
+const SERVER = `${ANSWER}m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\na=rtpmap:102 H264/90000\r\na=sendrecv\r\na=x-source-streamid:212\r\n`
+  + 'm=x-data 3480 RTP/SAVP 127\r\na=mid:5\r\na=sendrecv\r\na=label:data\r\na=x-source-streamid:213\r\n';
 const screen = (sourceId: number, sharing: boolean) => ({ call: { mediaStreams: [{ type: 'video', label: 'applicationsharing-video', sourceId, direction: sharing ? 'sendonly' : 'inactive' }] } });
 const member = (name: string, sharing: boolean): Doc => ({ details: { displayName: name }, endpoints: { [name]: screen(9, sharing) } });
 /** Whether an offer or an answer of this side's says it shares its screen. */
@@ -560,6 +577,55 @@ describe('this side shares its screen in a Teams call', () => {
     assert.ok(Date.now() - pressed >= 4900);
     assert.deepEqual([kept.share.ended, kept.share.accepted], [[], true]);
     await Promise.all([lost.hangUp(), kept.hangUp()]);
+  });
+
+  test('in a hosted call a share is asked for until it plays', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const call = await inMeeting(false);
+    call.refuses.set('/placed/video', 500);
+    await call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: { links: { controlVideoStreaming: `${HOST}/placed/video` } } });
+    await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: { mediaContent: { blob: SERVER }, links: { mediaAnswer: `${HOST}/placed/server` } } });
+    const posted = () => call.asked('/placed/video').map((body) => at(body, 'controlVideoStreaming.controlInfo.sourceId'));
+    const pass = async (seconds: number, pictures = 0, packets = 0) => {
+      for (let i = 0; i < seconds; i++) { t.mock.timers.tick(1000); call.screenIs(pictures, packets); await call.settle(); }
+    };
+    await call.roster({ '8:orgid:bob': { details: { displayName: 'Bob' }, endpoints: { b: screen(9, true) } } });
+    assert.deepEqual(call.wanted, [9]);
+    await pass(8);
+    assert.deepEqual([call.wanted, posted()], [[9, 9, 9], [9, 9, 9]], "near 2 and 6 s, the link's refusal stopping nothing");
+    await call.roster({ '8:orgid:carl': { details: { displayName: 'Carl' }, endpoints: { c: screen(12, true) } } });
+    await pass(7);
+    assert.deepEqual(call.wanted.slice(3), [null, 12, 12, 12].map((id) => id ?? -1), 'only the newest from then on');
+    assert.deepEqual(call.window.screens, ['8:orgid:carl']);
+    await pass(20, 1, 30);
+    assert.equal(call.wanted.length, 7, 'not after the picture');
+    await call.hangUp();
+  });
+
+  test("in a hosted call the server's wish for a fresh picture is obeyed", async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const call = await inMeeting(true);
+    await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: { mediaContent: { blob: SERVER }, links: { mediaAnswer: `${HOST}/placed/server` } } });
+    await call.shares(true);
+    await call.roster({ [ME]: { endpoints: { [String(at(call.first, 'participants.from.endpointId'))]: screen(612, true) } } });
+    const wish = (sequenceNumber: number, sourceId: number, fmtParams: string) =>
+      call.push(call.link, 'call/controlVideoStreaming', { controlVideoStreaming: { sequenceNumber, controlInfo: [{ control: 0, sourceId, fmtParams }] } });
+    const pass = async (ms: number) => { t.mock.timers.tick(ms); await call.settle(); };
+    const format = 'KeyFrame=1;max-fs=3600;max-fps=1500;max-br=900', whole = { blocks: 3600, rate: 15, bits: 900, fresh: true };
+    await wish(6, 600, format);
+    for (let i = 0; i < 3; i++) { await wish(7, 612, format); await pass(60); }
+    assert.deepEqual(call.taken, [whole]);
+    await wish(8, 612, format);
+    await pass(200);
+    assert.equal(call.taken.length, 1, 'complete pictures are kept apart');
+    await pass(200);
+    assert.deepEqual(call.taken, [whole, whole]);
+    const body = new TextEncoder().encode('[{"type":"vdclc","sourceId":612,"fmtParamsList":["max-fs=0"]}]');
+    call.hears(Uint8Array.from([0x10, 0x0f, 0x92, 0, 1, 0, 0xff, 0xff, 0xff, 0xfc, 1, 0, 0, 0, 0xd5, 1, ...body]));
+    await call.settle();
+    assert.deepEqual(call.taken[2], { blocks: 0, rate: null, bits: null, fresh: false });
+    assert.deepEqual([call.share.on, call.share.ended], [true, []], 'a pause ends nothing');
+    await call.hangUp();
   });
 
   test('in a hosted call the later share stays', async () => {

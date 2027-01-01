@@ -29,14 +29,14 @@ const KNOWN = [
   'attribute_failed', 'answered_elsewhere', 'at_capacity', 'busy', 'camera_ended', 'camera_unavailable', 'cancelled', 'client_initiated',
   'connect_failed', 'connection_closed', 'connection_failed', 'connection_lost', 'declined', 'device_lost', 'device_not_found',
   'duplicate_identity', 'left', 'media_refused', 'meeting_ended', 'microphone_unavailable', 'no_answer', 'not_allowed', 'not_found', 'other',
-  'refused', 'remote_ended', 'removed', 'screen_cancelled', 'screen_ended', 'screen_unavailable', 'stopped ringing', 'teams_signalling',
+  'refused', 'remote_ended', 'removed', 'screen_cancelled', 'screen_ended', 'screen_unavailable', 'stopped ringing', 'Teams takes', 'teams_signalling',
   'terminated', 'timed_out', 'transport_replaced', 'unavailable', 'video_declined', 'voice_timeout', 'voice_unavailable',
   'call_answer_failed', 'call_attach_failed', 'call_join_failed', 'call_link_invalid', 'call_not_answerable', 'call_not_placeable', 'call_not_running',
   'call_not_transferable', 'call_offer_invalid', 'call_offer_missing', 'call_transfer_failed', 'no_offer',
 ] as const;
 
 const WORDS = [
-  '1:1', 'accepted by Teams', 'announced', 'answered', 'asked', 'back', 'by Teams', 'by the app', 'by the media engine', 'by the user',
+  '1:1', 'accepted by Teams', 'announced', 'answered', 'asked', 'asked for again', 'back', 'by Teams', 'by the app', 'by the media engine', 'by the user',
   'can be answered here', 'cannot be answered', 'cannot be answered here', 'changed', 'changes the videos', 'closed', 'connected', 'connecting', 'crossed another one',
   'disconnected', 'failed', 'forwarded', 'given up', 'group', 'host', 'joins the running call or meeting', 'first picture', 'lost', 'microphone heard',
   'microphone muted', 'microphone silent', 'never answered', 'new', 'no address to announce it', 'no link', 'no more pictures', 'no response', 'none', 'none in time', 'ok', 'on a new connection',
@@ -49,7 +49,7 @@ const KINDS = ['host/udp', 'host/tcp', 'srflx/udp', 'srflx/tcp', 'prflx/udp', 'p
 type Step = (typeof STEPS)[number];
 type Known = (typeof KNOWN)[number] | 'unlisted';
 type Word = (typeof WORDS)[number] | Known;
-type Count = (typeof KINDS)[number] | 'code' | 'lost' | 'obtained' | 'rate' | 'received' | 'round_trip_ms' | 'sent' | 'status' | 'sub_code';
+type Count = (typeof KINDS)[number] | 'blocks' | 'code' | 'kbps' | 'lost' | 'obtained' | 'rate' | 'received' | 'round_trip_ms' | 'sent' | 'status' | 'sub_code';
 /** What a line may say besides its step. */
 export type Fact = Word | readonly [Count, number] | { readonly width: number; readonly height: number };
 
@@ -69,6 +69,8 @@ export type MediaNews =
   | { kind: 'state'; state: string }
   /** The first picture of a shared screen, `own` or the other side's; its last without a size. */
   | { kind: 'picture'; own: boolean; width: number; height: number }
+  /** In a call a media server carries, about every second while the others' screen is asked for: what came of it since the connection opened. */
+  | { kind: 'screen'; pictures: number; packets: number }
   | { kind: 'sample'; sample: MediaSample };
 
 /** Where the records go, a text each, under names that sort by age. */
@@ -174,7 +176,7 @@ export class CallRecord {
 
   /** What the voice engine says of the media, `muted` the microphone here. */
   media(news: MediaNews, muted: boolean): void {
-    if (this.over) return;
+    if (this.over || news.kind === 'screen') return;
     if (news.kind === 'state') this.step('media connection', oneOf(WORDS, news.state));
     else if (news.kind === 'sample') this.sample(news.sample, muted);
     else if (news.width === 0) this.step(news.own ? 'own share' : 'their share', 'no more pictures');

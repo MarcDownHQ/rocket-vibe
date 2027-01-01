@@ -33,6 +33,8 @@ export const leftHere=(error:unknown):boolean=>error instanceof Error&&error.mes
 export type CallProgress='ringing'|'forwarded'|'voicemail';
 /** Why a provider ends this side's share: refused, the call held, or someone else's took its place. */
 export type ShareEnd={why:'refused'|'held'}|{why:'taken';name:string|null};
+/** What a media server takes of this side's shared screen: squares of 16 pixels a side in a picture, pictures a second, kilobits a second (null: no ceiling, 0 in one of them: a pause), and whether a complete picture is to go at once. */
+export type ScreenWish={blocks:number|null;rate:number|null;bits:number|null;fresh:boolean};
 export type ExternalCallEngine={
   progress?:(status:CallProgress|null)=>void;
   /**
@@ -83,6 +85,8 @@ export type ExternalCallEngine={
   sent?:(listener:(now:{camera:boolean;screen:boolean})=>void)=>()=>void;
   /** Every video the other side sends now, by the stream id its section carries: whose, and whether a shared screen. */
   videos?:(videos:{stream:string;member:string;screen:boolean}[])=>Promise<void>;
+  /** Keeps this side's shared screen to what the media server takes. */
+  screenWanted?:(wish:ScreenWish)=>Promise<void>;
   /** A binary message on the data channel `start` opened, sent once it is open. */
   sendData?:(data:Uint8Array)=>Promise<void>;
   /** What arrives on that data channel; returns its unsubscribe. */

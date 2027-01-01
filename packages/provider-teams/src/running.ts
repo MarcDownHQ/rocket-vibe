@@ -5,17 +5,17 @@
  * `teams_call/running.rs` in rv-core; brain/architecture/native-calls.
  */
 import { candidates, outcome, type By, type CallRecord } from '@rocket-vibe/provider-api/callRecord';
-import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer, type ShareEnd } from '@rocket-vibe/provider-api/calls';
+import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer, type ScreenWish, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia, endReason,
   endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
-  modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, onHold, ownMid, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
+  modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, onHold, ownMid, ownStream, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
   registerOnLegBody, relayServers, ringingBody, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
   TRANSFER_ACCEPTED, TRANSFER_FAILED, TRANSFER_UNANSWERED, updateMediaDescriptionsBody, videoSlots,
   type Caller, type CallPushEvent, type Doc, type LegLinks, type MeetingJoin, type Renewal, type RosterChange, type Sending, type TeamsAnswering, type TeamsOffer, type Transfer,
 } from './calling.ts';
-import { Channel, LABEL as DATA_LABEL, Routing, type Source } from './datachannel.ts';
+import { Channel, Inbox, LABEL as DATA_LABEL, Routing, Watch, Wished, wishesOf, type Received, type Request, type Source } from './datachannel.ts';
 import { isBot } from './translate.ts';
 
 /** How long a placed call rings before this side gives up, should Teams never say. */
@@ -428,7 +428,11 @@ export class Retry {
 }
 
 /** A group call's media server, spoken to on the data channel: which video it sends on which section. */
-type Group = { channel: Channel; routing: Routing };
+type Group = {
+  channel: Channel; routing: Routing; received: Received | null; watch: Watch | null; inbox: Inbox;
+  /** What it takes of this side's own shared screen. */
+  wished: Wished;
+};
 
 /** A call Teams took, as its run takes it over. */
 type Taken = {
@@ -477,6 +481,8 @@ class RunningCall {
   private ringing: ReturnType<typeof setTimeout> | undefined;
   private check: ReturnType<typeof setInterval> | undefined;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private asking: ReturnType<typeof setTimeout> | undefined;
+  private completing: ReturnType<typeof setTimeout> | undefined;
   private keeping: ReturnType<typeof setTimeout> | undefined;
   /** The address this call is reached at, still to be told to its leg and to its conversation. */
   private telling = { leg: NOTHING_TO_TELL, conversation: NOTHING_TO_TELL };
@@ -501,7 +507,7 @@ class RunningCall {
   /** The videos of this side Teams was last offered. */
   private agreed = NOT_SENDING;
   /** This side's share as Teams knows it, to tell who gives way when someone else shares. */
-  private readonly ownShare: { listed: boolean; accepted: number | null } = { listed: false, accepted: null };
+  private readonly ownShare: { listed: boolean; stream: number | null; accepted: number | null } = { listed: false, stream: null, accepted: null };
   private shareEnded = false;
   private announcing: ReturnType<typeof setTimeout> | null = null;
   private offered: { at: number; renewal: Renewal; before: Sending } | null = null;
@@ -560,6 +566,12 @@ class RunningCall {
       engine.spoken?.(() => this.step(() => this.speak(false))) ?? (() => {}),
       engine.media?.((news) => {
         if (news.kind === 'state' && (news.state === 'disconnected' || news.state === 'failed')) this.deps.prove?.();
+        if (news.kind === 'screen') this.watch(news);
+      }) ?? (() => {}),
+      engine.data?.((frame) => {
+        for (const message of this.group?.inbox.take(frame) ?? []) {
+          if (message.type === 'vdclc') this.step(() => this.wished(null, wishesOf(message)));
+        }
       }) ?? (() => {}),
       this.deps.up?.((up) => this.step(async () => {
         if (up) await this.followRoute();
@@ -657,6 +669,8 @@ class RunningCall {
     this.announced();
     this.waitNoMore();
     clearInterval(this.heartbeat);
+    clearTimeout(this.asking);
+    clearTimeout(this.completing);
     this.pushes.stop();
     for (const unsubscribe of this.unsubscribe) unsubscribe();
     return true;
@@ -827,7 +841,7 @@ class RunningCall {
     const { engine } = this;
     const address = dataStream(this.layout);
     if (address === null || engine.sendData === undefined) return;
-    const group: Group = { channel: new Channel(address), routing: new Routing() };
+    const group: Group = { channel: new Channel(address), routing: new Routing(), received: null, watch: null, inbox: new Inbox(), wished: new Wished() };
     await engine.sendData(group.channel.syn());
     this.group = group;
     await this.route();
@@ -839,14 +853,72 @@ class RunningCall {
   private async route(): Promise<void> {
     const { group } = this;
     if (group === null) return;
+    const requests = group.routing.plan(videoSlots(this.layout), this.sources);
+    const after = group.watch !== null;
+    for (const [, source, screen] of requests) {
+      if (screen) group.watch = source === null ? null : new Watch(group.received ?? { pictures: 0, packets: 0 }, after, Date.now());
+    }
+    await this.request(group, requests);
+    this.askAgainLater();
+  }
+
+  /** Asks the media server for these videos on the data channel and, where Teams gives a link for it, there too: each way without waiting for the other. */
+  private async request(group: Group, requests: readonly Request[]): Promise<void> {
     const slots = videoSlots(this.layout);
-    for (const [stream, source, screen] of group.routing.plan(slots, this.sources)) {
+    const { channelParameters, videoControl } = this.leg;
+    const posts: [string, Doc][] = [];
+    for (const [stream, source, screen] of requests) {
       const request = group.channel.request(stream, source, screen);
       const mid = slots.find((slot) => slot.streamId === stream)?.mid ?? null;
-      if (this.leg.channelParameters !== null && mid !== null) await this.post('video request', this.leg.channelParameters, requestVideoBody(mid, request));
-      else if (this.leg.videoControl !== null) await this.post('video request', this.leg.videoControl, controlVideoBody(request));
+      if (channelParameters !== null && mid !== null) posts.push([channelParameters, requestVideoBody(mid, request)]);
+      else if (videoControl !== null) posts.push([videoControl, controlVideoBody(request)]);
       await this.engine.sendData?.(group.channel.sr(request));
     }
+    void (async () => {
+      for (const [link, body] of posts) {
+        await this.deps.post(link, this.chain, body).then(() => this.record?.held('video request', outcome()), (error) => this.record?.held('video request', outcome(error)));
+      }
+    })();
+  }
+
+  private watch(received: Received): void {
+    const { group } = this;
+    if (group === null) return;
+    group.received = { pictures: received.pictures, packets: received.packets };
+    group.watch?.received(group.received, Date.now());
+    this.askAgainLater();
+  }
+
+  /** The others' shared screen is asked for again while it gives no picture, if the engine tells. */
+  private askAgainLater(): void {
+    clearTimeout(this.asking);
+    const at = this.group?.watch?.at ?? null;
+    if (at === null || this.done) return;
+    this.asking = setTimeout(() => this.step(async () => {
+      const { group } = this;
+      if (group === null || group.received === null || group.watch?.due(Date.now()) !== true) return;
+      this.record?.held('their share', 'asked for again');
+      await this.request(group, group.routing.asked(videoSlots(this.layout)));
+      this.askAgainLater();
+    }), Math.max(0, at - Date.now()));
+  }
+
+  /** What the media server takes of this side's videos, its shared screen's followed. */
+  private async wished(sequence: number | null, wishes: readonly [number, ScreenWish][]): Promise<void> {
+    const own = [ownStream(this.layout, 'screen'), this.ownShare.stream];
+    const wish = wishes.find(([stream]) => own.includes(stream))?.[1];
+    if (this.group === null || wish === undefined || !sendingOf(this.engine).screen) return;
+    await this.want(this.group.wished.hear(sequence, wish, Date.now()));
+  }
+
+  private async want(wish: ScreenWish | null): Promise<void> {
+    clearTimeout(this.completing);
+    const at = this.group?.wished.at ?? null;
+    if (at !== null && !this.done) this.completing = setTimeout(() => this.step(async () => this.want(this.group?.wished.due(Date.now()) ?? null)), Math.max(0, at - Date.now()));
+    if (wish === null) return;
+    const taken = ([['blocks', wish.blocks], ['rate', wish.rate], ['kbps', wish.bits]] as const).flatMap(([name, value]) => value === null ? [] : [[name, value] as const]);
+    this.record?.held('own share', 'Teams takes', ...taken);
+    await this.engine.screenWanted?.(wish);
   }
 
   /** Tells Teams each change of what this side sends in a group call, as its web client does: the camera's capabilities before it first goes out, the sharer before a share, then every section's direction. */
@@ -854,7 +926,11 @@ class RunningCall {
     const { told } = this;
     const now = this.sentNow;
     if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, refusals: 0, again: 0 });
-    if (!now.screen) { this.ownShare.accepted = null; this.announced(); }
+    if (!now.screen) {
+      this.ownShare.accepted = null;
+      this.announced();
+      this.group?.wished.over();
+    }
     if (!this.answered || !this.layout.group || told.again > Date.now() || told.refusals >= TELLINGS) return;
     const descriptions = this.leg.mediaDescriptions;
     if (descriptions === null) {
@@ -1000,6 +1076,7 @@ class RunningCall {
       case 'negotiation': return this.answer(event);
       case 'accepted': return this.accept(event);
       case 'relinked': return this.takeLinks(event.links);
+      case 'wishes': return this.wished(event.sequence, event.wishes);
       case 'rejected':
         this.record?.step('new offer', event.crossed ? 'crossed another one' : 'refused by Teams');
         return this.withdraw(event.crossed);
@@ -1195,6 +1272,7 @@ class RunningCall {
       const listed = shares(change.sources);
       if (listed && !this.ownShare.listed) this.record?.step('own share', 'shown by the roster');
       this.ownShare.listed = listed;
+      this.ownShare.stream = change.sources.find((source) => source.screen)?.id ?? this.ownShare.stream;
       if (this.microphone.silences(change.serverMuted) && this.engine.microphone?.()) await this.engine.setMicrophone?.(false);
       return;
     }
