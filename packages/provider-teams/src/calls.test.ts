@@ -145,3 +145,28 @@ test('roomless Teams calls keep their own answer and decline links, and a late r
   }
   assert.equal(declined.length, 3);
 });
+
+test('two invitations in one chat keep independent answers and decline links through a socket handoff', async t => {
+  const me = '8:orgid:e91438dc-73eb-4dd2-9689-2d77b9bd5fcc';
+  const session = { kind: 'teams', teamsTenantId: 'tenant', teamsRefresh: 'refresh', userId: me, baseUrl: 'https://teams.microsoft.com', username: 'Me' } as Session;
+  const back = createTeamsProvider(session, { onTokenRejected: null }, () => 'id');
+  const front = createTeamsProvider(session, { onTokenRejected: null }, () => 'id');
+  const declines: string[] = [];
+  t.mock.method(TeamsClient.prototype, 'declineCall', async (url: string) => { declines.push(url); });
+  const invite = (callId: string) => ({ collection: CALL_COLLECTION, eventKey: '', args: [{
+    kind: 'ring', callId, callerMri: '8:orgid:f1c9871e-4fe6-43b1-aa6f-5151f41cb073', callerName: 'Ada', multiParty: false,
+    thread: null, reject: 'https://x/reject/' + callId, answer: { attach: 'https://x/attach/' + callId },
+  }] });
+  const first = invite('one');
+  const original = back.callSignal!(first);
+  assert.ok(original?.kind === 'ring' && original.rid.startsWith('19:'));
+  const second = front.callSignal!(invite('two'), new Set([original.rid]));
+  assert.ok(second?.kind === 'ring');
+  assert.notEqual(second.rid, original.rid);
+  assert.deepEqual(front.callSignal!(first), original);
+  assert.equal(back.calls!.answerable!(original.rid), false);
+  await front.calls!.decline!(second.callId);
+  assert.equal(front.calls!.answerable!(original.rid), true);
+  await front.calls!.decline!(original.callId);
+  assert.deepEqual(declines, ['https://x/reject/two', 'https://x/reject/one']);
+});

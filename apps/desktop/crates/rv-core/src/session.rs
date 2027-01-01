@@ -3862,41 +3862,85 @@ mod tests {
         session.shutdown();
     }
 
-    #[tokio::test]
-    async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
+    fn pushed(body: Value) -> Value {
+        json!({"id": 1, "body": body.to_string()})
+    }
+
+    fn invite(session: &Session, id: &str) -> Value {
+        use base64::Engine;
+        let gp = json!({
+            "callNotification": {
+                "from": {"id": "8:orgid:00000000-0000-4000-8000-0000000000bb", "displayName": id},
+                "to": {"id": session.info.user_id, "participantId": "rung"},
+                "links": {"attach": format!("https://x/{id}/attach"), "reject": format!("https://x/{id}/reject")}
+            },
+            "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false},
+            "debugContent": {"callId": id}
+        });
+        pushed(json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())}))
+    }
+
+    fn moved(evt: i64, id: &str) -> Value {
         use base64::Engine;
         use std::io::Write;
+        let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
+        pushed(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
+    }
+
+    #[tokio::test]
+    async fn teams_waiting_invitation_keeps_its_links_and_only_a_missed_one_notifies() {
         let (session, _dir, _silent) = teams_session().await;
-        let push = |body: Value| json!({"id": 1, "body": body.to_string()});
-        let invite = |id: &str| {
-            let gp = json!({
-                "callNotification": {
-                    "from": {"id": "8:orgid:caller"},
-                    "to": {"id": session.info.user_id, "participantId": "rung"},
-                    "links": {"attach": "https://x/attach"}
-                },
-                "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false},
-                "debugContent": {"callId": id}
-            });
-            push(json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())}))
-        };
-        let moved = |evt: i64, id: &str| {
-            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-            zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
-            push(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
-        };
-        session.teams_call(&invite("one"));
+        let mut events = session.events();
+        session.teams_call(&invite(&session, "one"));
+        let first = session.incoming_call().unwrap();
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        session.teams_call(&invite(&session, "two"));
+        session.teams_call(&invite(&session, "two"));
+        session.teams_call(&invite(&session, "three"));
+        session.teams_call(&invite(&session, "four"));
+        session.teams_call(&moved(115, "three"));
+        assert!(events.try_recv().is_err());
+        session.teams_call(&moved(116, "four"));
+        session.teams_call(&moved(116, "four"));
+        let SessionEvent::Incoming(missed) = events.try_recv().unwrap() else { panic!("missing notice") };
+        assert_eq!(missed.author, "four");
+        assert_eq!(missed.body.as_deref(), Some(crate::i18n::t("voice_call.missed")));
+        assert!(events.try_recv().is_err());
+        assert_eq!(session.incoming_call().unwrap(), first);
+        assert_eq!(session.teams_answerable.lock().unwrap()[&first.rid].2.attach, "https://x/one/attach");
+        session.teams_call(&moved(116, "one"));
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        let next = session.incoming_call().unwrap();
+        assert_eq!(next.message_id, "two");
+        assert_ne!(first.rid, next.rid);
+        assert_eq!(next.decline.as_deref(), Some("https://x/two/reject"));
+        assert_eq!(session.teams_answerable.lock().unwrap()[&next.rid].2.attach, "https://x/two/attach");
+        session.finish_ring("one", false);
+        assert_eq!(session.incoming_call().unwrap(), next);
+        let _ = session.decline_call(&next.call_id).await;
+        assert!(session.incoming_call().is_none());
+        assert!(session.teams_answerable.lock().unwrap().is_empty());
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        assert!(events.try_recv().is_err());
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
+        let (session, _dir, _silent) = teams_session().await;
+        session.teams_call(&invite(&session, "one"));
         let room = session.incoming_call().unwrap().rid;
         assert!(session.teams_call_answerable(&room));
         session.teams_call(&moved(116, "two"));
         assert!(session.incoming_call().is_some());
         session.teams_call(&moved(115, "one"));
         assert!(session.incoming_call().is_none());
-        session.teams_call(&invite("one"));
-        session.teams_call(&invite("two"));
+        session.teams_call(&invite(&session, "one"));
+        session.teams_call(&invite(&session, "two"));
         assert!(session.incoming_call().is_none());
         assert!(!session.teams_call_answerable(&room));
-        session.teams_call(&invite("three"));
+        session.teams_call(&invite(&session, "three"));
         assert_eq!(session.incoming_call().unwrap().message_id, "three");
         session.shutdown();
     }

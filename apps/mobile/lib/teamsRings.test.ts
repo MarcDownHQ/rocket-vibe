@@ -173,3 +173,55 @@ test('an invitation without an answer still rings and can only be declined', t =
   rings.decline('teams-1');
   assert.equal(actions.at(-1), 'decline teams-ring:c-1');
 });
+
+test('a waiting call gets only the time left on its original invitation', t => {
+  const { rings, actions, back, front } = setup(t);
+  rings.receive(back, event(107));
+  t.mock.timers.tick(5000);
+  rings.receive(back, event(107, 'c-2'));
+  rings.receive(front, event(107, 'c-2'));
+  assert.equal(rings.read()?.messageId, 'c-1');
+  t.mock.timers.tick(5000);
+  rings.receive(front, event(116));
+  assert.equal(rings.read()?.messageId, 'c-2');
+  assert.deepEqual(actions, ['ring Ada 45000', 'stop teams-1', 'ring Ada 40000']);
+  rings.decline('teams-1');
+  t.mock.timers.tick(39999);
+  assert.equal(rings.read()?.id, 'teams-2');
+  t.mock.timers.tick(1);
+  assert.equal(rings.read(), null);
+  assert.deepEqual(actions.slice(-2), ['stop teams-2', 'missed c-2']);
+});
+
+for (const end of [115, 116]) {
+  test(`event ${end} retires just the waiting invitation, even across sockets`, t => {
+    const { rings, back, front, actions } = setup(t);
+    rings.receive(back, event(107));
+    t.mock.timers.tick(5000);
+    rings.receive(back, event(107, 'c-2'));
+    t.mock.timers.tick(3000);
+    rings.receive(front, event(end, 'c-2'));
+    rings.receive(back, event(116, 'c-2'));
+    assert.equal(rings.read()?.messageId, 'c-1');
+    assert.deepEqual(actions, end === 115 ? ['ring Ada 45000'] : ['ring Ada 45000', 'missed c-2']);
+    t.mock.timers.tick(2000);
+    rings.receive(front, event(116));
+    assert.equal(rings.read(), null);
+    assert.equal(actions.at(-1), 'stop teams-1');
+  });
+}
+
+test('declining or taking one invitation promotes the next for the correct account', t => {
+  const { rings, back, front, other, actions } = setup(t);
+  rings.receive(back, event(107));
+  rings.receive(other, event(107));
+  rings.receive(front, event(107, 'c-3'));
+  rings.decline('teams-1');
+  assert.equal(rings.read()?.user, other.identity.accountId);
+  assert.ok(rings.accept('teams-2'));
+  assert.ok(rings.take('teams-2', other, rings.read()!.rid));
+  assert.equal(rings.read()?.messageId, 'c-3');
+  rings.forget(front);
+  assert.equal(rings.read(), null);
+  assert.equal(actions.some(action => action.startsWith('missed')), false);
+});
