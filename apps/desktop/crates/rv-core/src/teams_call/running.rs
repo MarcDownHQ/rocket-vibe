@@ -25,6 +25,14 @@ use crate::voice::{Ended, LocalOffer, ShareEnd, VoiceController};
 use rv_provider::rest::RestError;
 
 const ROUTE_CHECK: Duration = Duration::from_secs(2);
+/// How long a refused address waits before it is told again.
+const TELL_AGAIN: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+];
 /// How long Teams may take to answer an offer of this side's before it is taken back.
 const ANSWER: Duration = Duration::from_secs(35);
 /// How long an offer goes out again while Teams has another negotiation running
@@ -258,6 +266,55 @@ impl Retry {
     }
 }
 
+/// What one of Teams' two sides of a call is still to be told.
+#[derive(Default)]
+struct Telling {
+    at: Option<Instant>,
+    failures: usize,
+}
+
+impl Telling {
+    fn due() -> Self {
+        Telling { at: Some(Instant::now()), failures: 0 }
+    }
+
+    fn is_due(&self) -> bool {
+        self.at.is_some_and(|at| at <= Instant::now())
+    }
+
+    /// Told, or with nobody to tell; again later when it was refused.
+    fn answered(&mut self, answer: Option<&Result<Value, RestError>>) {
+        match answer {
+            Some(Err(e)) if !matches!(e.status, 404 | 410) => {
+                let wait = TELL_AGAIN[self.failures.min(TELL_AGAIN.len() - 1)];
+                self.failures += 1;
+                self.at = Some(Instant::now() + wait);
+            }
+            _ => *self = Telling::default(),
+        }
+    }
+}
+
+/// The address this call is reached at, told to its leg and to its conversation.
+#[derive(Default)]
+struct Tellings {
+    leg: Telling,
+    conversation: Telling,
+}
+
+impl Tellings {
+    fn at(&self) -> Option<Instant> {
+        self.leg.at.into_iter().chain(self.conversation.at).min()
+    }
+
+    /// Nothing is told while the address itself is gone.
+    fn hold(&mut self) {
+        for telling in [&mut self.leg, &mut self.conversation] {
+            telling.at = telling.at.map(|at| at.max(Instant::now() + ROUTE_CHECK));
+        }
+    }
+}
+
 /// Whose the other side's videos are in a call no media server carries: the
 /// person listed, bots and recorders aside, else the one the call is with.
 fn other_side(roster: &BTreeMap<String, Person>, other: Option<&Other>) -> String {
@@ -359,6 +416,7 @@ struct Live<'a> {
     unannounced: Option<Instant>,
     offered: Option<Offered>,
     retry: Retry,
+    telling: Tellings,
     acknowledged: Vec<String>,
     keep: tokio::time::Interval,
     keep_every: Duration,
@@ -435,6 +493,9 @@ async fn drive(
             }
             () = tokio::time::sleep_until(call.retry.at.unwrap_or_else(Instant::now)), if call.retry.at.is_some() => {
                 call.offers_due().await;
+            }
+            () = tokio::time::sleep_until(call.telling.at().unwrap_or_else(Instant::now)), if call.telling.at().is_some() => {
+                call.tell_route().await;
             }
             () = tokio::time::sleep_until(call.unannounced.unwrap_or_else(Instant::now)), if call.unannounced.is_some() => {
                 call.give_up_announcing().await;
@@ -581,6 +642,7 @@ impl<'a> Live<'a> {
             unannounced: None,
             offered: None,
             retry: Retry::default(),
+            telling: Tellings::default(),
             acknowledged: Vec::new(),
             keep: keeping(keep_every),
             keep_every,
@@ -612,8 +674,10 @@ impl<'a> Live<'a> {
     }
 
     async fn register(&mut self, step: &'static str) {
+        self.telling.leg = Telling::default();
         if let Some(link) = &self.leg.call_leg {
-            let _ = self.post(step, link, &calling::register_on_leg(&self.identity.caller())).await;
+            let told = self.post(step, link, &calling::register_on_leg(&self.identity.caller())).await;
+            self.telling.leg.answered(Some(&told));
             self.keep_failures = 0;
         }
     }
@@ -852,16 +916,45 @@ impl<'a> Live<'a> {
         }
         self.record.step("address", &[Fact::Word("changed")]);
         self.identity.route = route;
-        self.register("call leg, on the new route").await;
-        self.renew_notifications("notification links, on the new route").await;
+        self.telling = Tellings { leg: Telling::due(), conversation: Telling::due() };
     }
 
-    async fn renew_notifications(&self, step: &'static str) {
+    /// Tells the call's address to those who have not taken it yet.
+    async fn tell_route(&mut self) {
+        let (leg, conversation) = (self.telling.leg.is_due(), self.telling.conversation.is_due());
+        if self.teams.call_route().as_ref() != Some(&self.identity.route) {
+            self.telling.hold();
+            return;
+        }
+        let caller = self.identity.caller();
+        let tell = async |step: &'static str, link: Option<String>, body: Value| match link {
+            Some(link) => Some(self.post(step, &link, &body).await),
+            None => None,
+        };
+        let links = self.link("notificationLinks").filter(|_| conversation);
+        let (on_leg, on_conversation) = tokio::join!(
+            tell(
+                "call leg, on the new route",
+                self.leg.call_leg.clone().filter(|_| leg),
+                calling::register_on_leg(&caller)
+            ),
+            tell("notification links, on the new route", links, calling::notification_links(&caller)),
+        );
+        if leg {
+            self.telling.leg.answered(on_leg.as_ref());
+            self.keep_failures = 0;
+        }
+        if conversation {
+            self.telling.conversation.answered(on_conversation.as_ref());
+        }
+    }
+
+    async fn renew_notifications(&self) {
         if let Some(link) = self.link("notificationLinks") {
             let body = calling::notification_links(&self.identity.caller());
             let told = self.teams.service.calling_post(&link, &self.identity.chain, &body).await;
-            self.record.held(step, &[outcome(&told)]);
-            said(step, &told);
+            self.record.held("notification links", &[outcome(&told)]);
+            said("notification links", &told);
         }
     }
 
@@ -869,7 +962,7 @@ impl<'a> Live<'a> {
         let Some(link) = self.leg.call_leg.clone() else { return };
         let kept = self.teams.service.calling_post(&link, &self.identity.chain, &calling::keep_alive()).await;
         self.record.held("keep-alive", &[outcome(&kept)]);
-        self.renew_notifications("notification links").await;
+        self.renew_notifications().await;
         match kept {
             Ok(_) => {
                 self.keep_failures = 0;

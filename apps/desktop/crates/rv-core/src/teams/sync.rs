@@ -1079,7 +1079,11 @@ impl TeamsSync {
         uri.strip_suffix("unifiedPresenceService").map(str::to_owned)
     }
 
-    pub(crate) fn set_socket(&self, up: bool) {
+    /// The socket registered or closed: a closed one's address reaches nobody.
+    pub fn set_socket(&self, up: bool) {
+        if !up {
+            *self.presence_route.lock().unwrap() = None;
+        }
         self.socket.send_if_modified(|was| std::mem::replace(was, up) != up);
     }
 

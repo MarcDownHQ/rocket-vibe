@@ -34,7 +34,7 @@ fn conversation(name: &str) -> Value {
     json!({
         "conversationController": link("conv/1/"),
         "links": {"leave": link("leave"), "unmute": link("unmute"), "updateEndpointState": link("state"),
-            "addParticipant": link("add")},
+            "addParticipant": link("add"), "notificationLinks": link("notifications")},
     })
 }
 
@@ -59,6 +59,7 @@ fn service(request: &Request) -> Response {
 }
 
 struct Call {
+    teams: Arc<TeamsSync>,
     server: FakeHttp,
     voice: VoiceController,
     pushes: broadcast::Sender<(tokio::time::Instant, Value)>,
@@ -113,7 +114,18 @@ impl Call {
             record: record.clone(),
             attempt: voice.attempt(),
         };
-        (Call { server, voice, pushes, record }, teams, line)
+        (Call { teams: teams.clone(), server, voice, pushes, record }, teams, line)
+    }
+
+    /// The socket registers anew, at `address`.
+    fn moves(&self, address: &str) {
+        let route = json!({"trouterUri": format!("{address}unifiedPresenceService"), "registration": "r"});
+        self.teams.set_presence_route(&route);
+    }
+
+    /// How often `path` was told an address starting with `address`.
+    fn told(&self, path: &str, address: &str) -> usize {
+        self.server.requests().iter().filter(|r| r.path() == path && r.body.contains(address)).count()
     }
 
     /// The `count`th request to `path`, once there.
@@ -854,4 +866,73 @@ async fn in_a_hosted_call_the_later_share_stays() {
     let snapshot = call.until(|s| !s.sharing).await;
     assert!(snapshot.share_notice().unwrap().starts_with("Carl "), "{:?}", snapshot.share_notice());
     call.stays_off().await;
+}
+
+#[tokio::test]
+async fn a_moved_address_is_told_until_it_is_taken() {
+    let refused = AtomicBool::new(false);
+    let (call, _) = Call::unlisted(move |request| {
+        let moved = request.path() == "/placed/leg" && request.body.contains("https://trouter/moved/");
+        if moved && !refused.swap(true, Ordering::SeqCst) { respond(503, "") } else { service(request) }
+    })
+    .await;
+    call.moves("https://trouter/moved/");
+    let moved = tokio::time::Instant::now();
+    while call.told("/placed/leg", "https://trouter/moved/") < 2 {
+        assert!(moved.elapsed() < Duration::from_secs(5), "told once, refused, and left there");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(call.told("/placed/notifications", "https://trouter/moved/"), 1);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(call.told("/placed/leg", "https://trouter/moved/"), 2, "told again once taken");
+}
+
+#[tokio::test]
+async fn an_address_lost_before_it_was_told_is_told_no_more() {
+    let (call, _) = Call::unlisted(|request| match request.path() {
+        "/placed/leg" if request.body.contains("https://trouter/second/") => respond(503, ""),
+        _ => service(request),
+    })
+    .await;
+    call.moves("https://trouter/second/");
+    while call.told("/placed/leg", "https://trouter/second/") == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    call.teams.set_socket(false);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(call.told("/placed/leg", "https://trouter/second/"), 1, "told an address that reaches nobody");
+    call.moves("https://trouter/third/");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(call.told("/placed/leg", "https://trouter/third/"), 1);
+}
+
+#[tokio::test]
+async fn an_address_that_moves_while_it_rings_still_connects_the_call() {
+    let call = Call::placed().await;
+    let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.moves("https://trouter/moved/");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while call.told("/placed/notifications", "https://trouter/moved/") == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the conversation was never told");
+    call.pick_up(&placed, "placed").await;
+    call.asked("/placed/leg", 1).await;
+    assert_eq!(call.told("/placed/leg", "https://trouter/moved/"), 1);
+    assert_eq!(call.voice.snapshot().ended, None);
+}
+
+#[tokio::test]
+async fn an_answer_at_the_new_address_is_taken() {
+    let (call, placed) = Call::with_bob().await;
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 1).await;
+    call.moves("https://trouter/moved/");
+    call.asked("/placed/notifications", 1).await;
+    call.takes_offer(&placed, 1).await;
+    call.until(|s| s.share() == Share::On).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(call.asks_for("/placed/offer"), 1, "offered again");
 }
