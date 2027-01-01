@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::call_ring::IncomingCall;
 use rv_core::mattermost::translate::{PLUGIN_CALL, is_kmeet};
@@ -62,8 +63,16 @@ pub fn ring_prompt(
     if background::hidden() {
         background::present(window, cx);
     }
+    let body = match accept {
+        Some(_) => body,
+        None => format!("{body}\n{}", t("call.decline_only")),
+    };
     let body = SharedString::from(body);
-    let answer: OnAnswer = Rc::new(answer);
+    let answer: OnAnswer = Rc::new(move |action, window, cx| {
+        if action != Answer::Accept || accept.is_some() {
+            answer(action, window, cx);
+        }
+    });
     let buttons = answer.clone();
     let id = window.open_dialog(cx, move |dialog, window, _| {
         let (ok, declined, accepted) = (buttons.clone(), buttons.clone(), buttons.clone());
@@ -95,14 +104,16 @@ pub fn ring_prompt(
                         .flex_row_reverse()
                         .w_full()
                         .gap(px(8.))
-                        .child(
-                            Button::new("accept")
-                                .primary()
-                                .flex_1()
-                                .h(px(40.))
-                                .label(t(accept.unwrap_or("voice_session.accept")))
-                                .on_click(move |_, window, cx| accepted(Answer::Accept, window, cx)),
-                        )
+                        .when_some(accept, |row, label| {
+                            row.child(
+                                Button::new("accept")
+                                    .primary()
+                                    .flex_1()
+                                    .h(px(40.))
+                                    .label(t(label))
+                                    .on_click(move |_, window, cx| accepted(Answer::Accept, window, cx)),
+                            )
+                        })
                         .child(
                             Button::new("decline")
                                 .danger()
@@ -160,12 +171,14 @@ impl ChatPage {
     ) {
         let room = session.store.room_name(&call.rid).map(|(name, _)| name).unwrap_or_default();
         let caller = call.caller_name.clone().unwrap_or_else(|| room.clone());
+        let room = if room.is_empty() { caller.clone() } else { room };
+        let accept = (!call.decline_only).then_some("voice_session.accept");
         let (page, session, id) = (cx.weak_entity(), session.clone(), call.call_id.clone());
         let answer = move |answer: Answer, window: &mut Window, cx: &mut App| {
             let _ = page.update(cx, |page, cx| page.answer_call(&session, &id, &room, answer, window, cx));
         };
         let body = tf("voice_session.incoming_from", &[("name", &caller)]);
-        self.voice.incoming = Some((call.call_id.clone(), ring_prompt(body, None, answer, window, cx)));
+        self.voice.incoming = Some((call.call_id.clone(), ring_prompt(body, accept, answer, window, cx)));
     }
 
     fn answer_call(
@@ -209,7 +222,7 @@ impl ChatPage {
         let (back, rid, title) = (session.clone(), id.to_owned(), room.to_owned());
         let fallback = self.later(cx, move |page, window, cx| page.join_ringing_call(&back, &rid, &title, window, cx));
         Opening::new(Call::Account(session.clone(), Target::Incoming(id.to_owned())), room, fallback)
-            .chat(session, Some(id.to_owned()))
+            .chat(session, (!id.starts_with(rv_core::call_ring::TEAMS_RING_PREFIX)).then(|| id.to_owned()))
             .open(cx);
     }
 

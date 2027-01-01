@@ -100,7 +100,7 @@ struct RocketVibeApp: App {
             if !call.quiet { VoiceSounds.shared.tone(.ringtone) }
             guard !NSApp.isActive else { return }
             NSApp.requestUserAttention(.criticalRequest)
-            notifier.showCall(rid: call.rid, callId: call.id, caller: "\(call.caller) (\(call.server))")
+            notifier.showCall(rid: call.rid, callId: call.id, caller: "\(call.caller) (\(call.server))", declineOnly: call.declineOnly)
         }
         notifier.onOpenLink = { [app] link in
             NSApp.activate()
@@ -126,14 +126,14 @@ struct RocketVibeApp: App {
                 return
             }
             NSApp.requestUserAttention(.criticalRequest)
-            notifier.showCall(rid: call.rid, callId: call.callId, caller: app.callerName(call))
+            notifier.showCall(rid: call.rid, callId: call.callId, caller: app.callerName(call), declineOnly: call.declineOnly)
         }
         notifier.onCall = { [app] accept in
             if let call = app.backgroundCall {
                 NSApp.activate()
                 if accept {
                     let title = L("call.window_title", ["room": call.caller])
-                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { await CallWindow.showAnswered(url, rid: call.rid, title: title, app: app) } }
+                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { CallWindow.showAnswered(url, rid: call.rid, title: title, app: app) } }
                 } else {
                     app.declineBackgroundCall(call)
                 }

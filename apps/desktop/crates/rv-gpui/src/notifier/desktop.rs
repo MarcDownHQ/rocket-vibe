@@ -27,7 +27,7 @@ const PATH: &str = "/org/freedesktop/Notifications";
 pub enum Order {
     Show { rid: String, id: String, title: String, body: String, picture: Option<String>, loud: bool },
     Remind { key: String, link: String, title: String, body: String },
-    Call { rid: String, message: String, caller: String },
+    Call { rid: String, message: String, caller: String, decline_only: bool },
     EndCall,
     Withdraw(String),
     Describe(oneshot::Sender<String>),
@@ -196,7 +196,7 @@ impl Service {
                 let notice = Notice { target: target.clone(), title, body, actions, hints, timeout: -1 };
                 self.spawn(notice, 0, move |id| Done::Reminder(target, id));
             }
-            Order::Call { rid, message, caller } => {
+            Order::Call { rid, message, caller, decline_only } => {
                 self.end_call();
                 self.ring = Ring { number: self.ring.number + 1, ringing: true, id: None };
                 let number = self.ring.number;
@@ -207,15 +207,14 @@ impl Service {
                 let notice = Notice {
                     target: target.clone(),
                     title: caller,
-                    body: t("voice_session.incoming").to_owned(),
-                    actions: vec![
-                        "default",
-                        t("notify.open"),
-                        "decline",
-                        t("voice_session.decline"),
-                        "accept",
-                        t("voice_session.accept"),
-                    ],
+                    body: t(if decline_only { "call.decline_only" } else { "voice_session.incoming" }).to_owned(),
+                    actions: {
+                        let mut actions = vec!["default", t("notify.open"), "decline", t("voice_session.decline")];
+                        if !decline_only {
+                            actions.extend(["accept", t("voice_session.accept")]);
+                        }
+                        actions
+                    },
                     hints,
                     timeout: 8_000,
                 };

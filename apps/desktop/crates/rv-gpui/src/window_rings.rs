@@ -32,7 +32,7 @@ pub struct BackgroundRing {
 #[derive(Clone)]
 enum Ringing {
     /// A Rocket.Chat, Mattermost or Teams call, and its room.
-    Call(Arc<Session>, String),
+    Call(Arc<Session>, IncomingCall),
     /// A Vibez ring, and its room.
     Voice(Arc<NativeSession>, String),
     /// A WhatsApp call, and its name when this app can carry it.
@@ -63,7 +63,7 @@ impl AppWindow {
             // A muted account's call shows in the window only, silently.
             Some(call) if !window.is_window_active() && !is_muted(&session.info) => {
                 let caller = caller(&session, &call);
-                self.notifier.show_call(&call.rid, &call.message_id, &caller, cx);
+                self.notifier.show_call(&call.rid, &call.message_id, &caller, call.decline_only, cx);
             }
             _ => self.notifier.withdraw_call(cx),
         }
@@ -90,8 +90,9 @@ impl AppWindow {
         match (call, self.accounts.chat(&key)) {
             (Some(call), Some(Chat::Legacy(session))) => {
                 let caller = caller(&session, &call);
-                let ringing = Ringing::Call(session, call.rid.clone());
-                self.ring_background(info, call.call_id, &call.rid, &caller, ringing, false, window, cx);
+                let id = call.call_id.clone();
+                let rid = call.rid.clone();
+                self.ring_background(info, id, &rid, &caller, Ringing::Call(session, call), false, window, cx);
             }
             _ => self.end_background_ring_of(&key, window, cx),
         }
@@ -138,7 +139,11 @@ impl AppWindow {
         let server = supervisor::server_label(info);
         let body = tf("voice_session.incoming_on", &[("name", caller), ("server", &server)]);
         // A WhatsApp call this app cannot carry is answered on the phone.
-        let accept = matches!(ringing, Ringing::WhatsApp(_, None)).then_some("wa.call_on_phone");
+        let accept = match &ringing {
+            Ringing::WhatsApp(_, None) => Some("wa.call_on_phone"),
+            Ringing::Call(_, call) if call.decline_only => None,
+            _ => Some("voice_session.accept"),
+        };
         let (app, ring, account) = (cx.weak_entity(), id.clone(), info.clone());
         let answer = move |answer: Answer, window: &mut Window, cx: &mut App| {
             let _ = app.update(cx, |app, cx| {
@@ -154,7 +159,7 @@ impl AppWindow {
         self.background_ring = Some(BackgroundRing { key: supervisor::key(info), id, prompt, _tone: tone });
         if !window.is_window_active() {
             let caller = format!("{caller} ({server})");
-            self.notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, cx);
+            self.notifier.show_call(&supervisor::notification_key(info, rid), "", &caller, accept.is_none(), cx);
         }
     }
 
@@ -169,9 +174,10 @@ impl AppWindow {
     ) {
         let id = ring.to_owned();
         match (ringing.clone(), answer) {
-            (Ringing::Call(session, rid), Answer::Accept) => {
+            (Ringing::Call(session, call), Answer::Accept) => {
                 session.dismiss_call();
-                let room = session.store.room_name(&rid).map(|(name, _)| name).unwrap_or_default();
+                let room =
+                    session.store.room_name(&call.rid).map(|(name, _)| name).or(call.caller_name).unwrap_or_default();
                 self.switch_to(account.clone(), window, cx);
                 self.chat.update(cx, |chat, cx| chat.accept_call(&session, &id, &room, window, cx));
             }

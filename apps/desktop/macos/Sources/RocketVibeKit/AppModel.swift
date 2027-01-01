@@ -533,7 +533,14 @@ public final class AppModel {
             }
             return nil
         }
-        guard let chat else { return nil }
+        guard let chat, !call.declineOnly else { return nil }
+        if chat.isTeams(), chat.teamsCallAnswerable(rid: call.rid) {
+            let title = L("call.window_title", ["room": call.caller])
+            if let native = await chat.answerTeamsCall(rid: call.rid, title: title) {
+                onNativeCall?(native, title)
+                return nil
+            }
+        }
         chat.dismissCall()
         return try? await chat.joinCall(callId: call.id)
     }

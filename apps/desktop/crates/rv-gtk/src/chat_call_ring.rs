@@ -55,7 +55,12 @@ impl ChatPage {
     fn call_dialog(self: &Rc<Self>, session: &Arc<Session>, call: IncomingCall) {
         let room = session.store.rooms().into_iter().find(|r| r.rid == call.rid).map(|r| r.name).unwrap_or_default();
         let caller = call.caller_name.clone().unwrap_or_else(|| room.clone());
+        let room = if room.is_empty() { caller.clone() } else { room };
         let dialog = crate::widgets::incoming_call_alert(&tf("voice_session.incoming_from", &[("name", &caller)]));
+        if call.decline_only {
+            dialog.set_response_enabled("accept", false);
+            dialog.set_heading(Some(t("call.decline_only")));
+        }
         let (weak, session, id) = (Rc::downgrade(self), session.clone(), call.call_id.clone());
         dialog.connect_response(None, move |dialog, response| {
             let Some(this) = weak.upgrade() else { return };
@@ -103,7 +108,9 @@ impl ChatPage {
                     this.join_ringing_call(&session2, &id2, &room2);
                 }
             });
-            if let Some(opened) = opened {
+            if let Some(opened) = opened
+                && !id.starts_with(rv_core::call_ring::TEAMS_RING_PREFIX)
+            {
                 opened.chat(session.clone(), id);
             }
             return;

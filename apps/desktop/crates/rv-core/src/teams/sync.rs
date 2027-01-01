@@ -1125,6 +1125,9 @@ impl TeamsSync {
     /// Where a call card's Join goes: a channel call's own join page, built from
     /// its start message's author as organizer; otherwise the conversation's page.
     pub async fn join_url(&self, call_id: &str, tenant: &str) -> Result<String, RestError> {
+        if call_id.starts_with(crate::call_ring::TEAMS_RING_PREFIX) {
+            return Err(RestError::incomplete("call: no conversation to join"));
+        }
         let Some((rid, server)) = translate::split_id(call_id) else { return self.page_url(call_id, tenant).await };
         if self.team_of(rid).is_none() {
             return self.page_url(rid, tenant).await;

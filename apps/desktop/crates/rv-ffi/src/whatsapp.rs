@@ -670,6 +670,7 @@ impl WhatsAppChat {
         let s = self.session.snapshot();
         let call = s.calls.values().find(|c| c.state == "ringing")?;
         Some(RingingCall {
+            decline_only: false,
             rid: if call.group.is_empty() { call.from.clone() } else { call.group.clone() },
             call_id: call.id.clone(),
             caller_id: call.from.clone(),

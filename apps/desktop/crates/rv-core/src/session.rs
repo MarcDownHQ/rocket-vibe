@@ -3118,10 +3118,6 @@ impl Session {
         }
     }
 
-    /// A call Teams pushed to the calling registration: a ring opens the
-    /// prompt on the conversation it comes from (Accept opens that
-    /// conversation in the call window, where Teams' own client answers it),
-    /// and the same call answered elsewhere or over stops it.
     fn teams_call(self: &Arc<Self>, envelope: &Value) {
         use crate::teams::frames::CallPush;
         crate::teams_call::debug_ring(envelope);
@@ -3135,14 +3131,27 @@ impl Session {
                 let rid = ring.thread.clone().or_else(|| {
                     (!ring.multi_party).then(|| crate::teams::translate::one_on_one_id(me, &ring.caller_mri)).flatten()
                 });
-                let Some(rid) = rid else { return };
+                let rid = rid.unwrap_or_else(|| format!("{}{}", crate::call_ring::TEAMS_RING_PREFIX, ring.call_id));
                 let answerable = ring.answer.is_some();
+                let decline_only = !answerable && !self.teams_call_possible(&rid);
+                let mut name = ring.caller_name.as_deref().unwrap_or_default().trim().to_owned();
+                if let Some(number) = ring.caller_mri.strip_prefix("4:").filter(|n| !name.contains(*n)) {
+                    name = if name.is_empty() { number.to_owned() } else { format!("{name} ({number})") };
+                }
+                if name.is_empty() {
+                    name = crate::i18n::t("call.unknown_caller").to_owned();
+                }
+                if ring.multi_party || ring.thread.is_some() {
+                    name.push_str(" · ");
+                    name.push_str(crate::i18n::t("call.group_ring"));
+                }
                 let call = crate::call_ring::IncomingCall {
                     message_id: ring.call_id,
                     rid: rid.clone(),
                     call_id: rid,
                     caller_id: ring.caller_mri,
-                    caller_name: ring.caller_name,
+                    caller_name: Some(name),
+                    decline_only,
                     until: chrono::Utc::now().timestamp_millis() + TEAMS_RING_MS,
                     decline: ring.reject,
                 };
