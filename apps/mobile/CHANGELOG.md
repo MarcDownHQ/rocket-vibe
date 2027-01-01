@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- During a Teams call, choose End and answer or Decline when another person calls. If the second caller has already hung up, your first call continues with the same microphone setting.
 - If someone else calls on Teams while a call is ringing, their call appears next if they are still waiting. Otherwise you get a missed-call notice unless you answered elsewhere.
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.

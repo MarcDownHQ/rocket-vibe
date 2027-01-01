@@ -17,7 +17,7 @@ import { CallRinger } from '../lib/callRing.ts';
 import { VoiceNative } from '../modules/voice/index.ts';
 import { useSession } from './session.tsx';
 import { useSync } from './sync.tsx';
-import { teamsCaller, teamsRings } from './teamsRings.ts';
+import { answerWaiting, teamsCaller, teamsRings } from './teamsRings.ts';
 import { useColors } from './theme.ts';
 import { IncomingCallPrompt } from './voice.tsx';
 
@@ -86,8 +86,9 @@ export function CallRingHost() {
   if (!shown || client === null || ringer === null) return null;
   const caller = client.kind === 'teams' ? teamsCaller(shown) : { name: shown.callerName ?? '', label: undefined };
   return (
-    <IncomingCallPrompt c={c} client={client} callerId={shown.callerId} caller={caller.name} label={caller.label} declineOnly={shown.declineOnly}
+    <IncomingCallPrompt c={c} client={client} callerId={shown.callerId} caller={caller.name} label={caller.label} waiting={!!ring?.replacing} declineOnly={shown.declineOnly}
       onAccept={() => {
+        if (ring?.replacing) return answerWaiting(ring.id);
         if (ring && !teamsRings.accept(ring.id)) return;
         ringer.stop();
         router.push({ pathname: '/call/[callId]', params: { callId: shown.callId, rid: shown.rid, account: callContext(client), incoming: ring?.id } });

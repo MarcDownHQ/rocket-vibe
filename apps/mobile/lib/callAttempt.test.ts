@@ -64,3 +64,14 @@ describe('a call screen that closes', () => {
     assert.deepEqual(done, ['connect b']);
   });
 });
+
+test('an attachment that finishes after the original call changed cannot take the engine', async () => {
+  const { voice, connect, opens, done } = engine();
+  const opened = new CallAttempt(voice, 'third').open(connect('third'));
+  opens();
+  await opened;
+  const second = new CallAttempt(voice, 'second');
+  assert.equal(await second.open(connect('second'), 'first'), false);
+  second.leave();
+  assert.deepEqual(done, ['connect third']);
+});

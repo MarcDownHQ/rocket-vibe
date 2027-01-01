@@ -194,15 +194,16 @@ export async function callPersonName(client: RestClient, identity: string): Prom
   return name === undefined ? null : name(identity);
 }
 
-type EngineState = { state: string; reason?: string | null };
+type EngineState = { state: string; room?: string | null; reason?: string | null };
 
 /** Resolves with the voice engine's reason once its call is over, one already hung up included. */
-export function callOver(voice: { snapshot(): EngineState; addListener(event: 'change', listener: (now: EngineState) => void): { remove: () => void } }): Promise<string | null> {
+export function callOver(voice: { snapshot(): EngineState; addListener(event: 'change', listener: (now: EngineState) => void): { remove: () => void } }, room?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const told = (now: EngineState) => {
-      if (now.state !== 'disconnected') return;
+      const replaced = room !== undefined && now.room !== room && now.state !== 'disconnected';
+      if (!replaced && now.state !== 'disconnected') return;
       sub.remove();
-      resolve(now.reason ?? null);
+      resolve(replaced ? 'client_initiated' : now.reason ?? null);
     };
     const sub = voice.addListener('change', told);
     told(voice.snapshot());

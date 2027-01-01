@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { callSignal } from '@rocket-vibe/provider-teams';
 import { CALL_COLLECTION, callPush, type CallPush } from '@rocket-vibe/provider-teams/trouter';
 import type { DdpEvent } from '@rocket-vibe/provider-api/ddp';
+import { CallAttempt } from './callAttempt.ts';
 import { TeamsRings } from './teamsRings.ts';
 
 const me = '8:orgid:me';
@@ -224,4 +225,93 @@ test('declining or taking one invitation promotes the next for the correct accou
   rings.forget(front);
   assert.equal(rings.read(), null);
   assert.equal(actions.some(action => action.startsWith('missed')), false);
+});
+
+test('a live call gets a single missed notice, none on decline or pickup elsewhere', async t => {
+  const { rings, actions, front } = setup(t);
+  rings.foreground(front);
+  rings.inCall('first', async () => assert.fail('unexpected switch'));
+  rings.receive(front, event(107, 'missed'));
+  assert.equal(rings.prompt()?.replacing, 'first');
+  assert.equal(rings.accept('teams-1'), false);
+  t.mock.timers.tick(45000);
+  rings.receive(front, event(116, 'missed'));
+  rings.receive(front, event(107, 'declined'));
+  const declined = rings.read()!.callId;
+  rings.decline('teams-2');
+  rings.receive(front, event(107, 'other'));
+  const moved = event(116, 'other');
+  rings.receive(front, { ...moved, args: [{ ...moved.args[0], answeredElsewhere: true }] });
+  await rings.answerWaiting('teams-3');
+  assert.deepEqual(actions, ['missed missed', 'decline ' + declined]);
+});
+
+test('a waiting action is tied to one engine room, including a background invitation', async t => {
+  const { rings, front, other } = setup(t);
+  rings.foreground(front);
+  const picked: string[] = [];
+  const source = { ...other, calls: { ...other.calls, answerExternal: async () => {} } };
+  const end = rings.inCall('first', async () => assert.fail('stale answer'));
+  rings.receive(source, event(107));
+  const old = rings.read()!.id;
+  end();
+  rings.inCall('new', async (ring, answer) => {
+    assert.equal(answer, source.calls.answerExternal);
+    picked.push(ring.messageId);
+  });
+  const fresh = rings.read()!.id;
+  assert.notEqual(fresh, old);
+  await rings.answerWaiting(old);
+  assert.deepEqual(picked, []);
+  await rings.answerWaiting(fresh);
+  await rings.answerWaiting(fresh);
+  assert.deepEqual(picked, ['c-1']);
+});
+
+test('refused attachment preserves a muted or open microphone, successful pickup leaves once', async t => {
+  const { rings, front } = setup(t);
+  let room: string | null = 'first';
+  let microphone = false;
+  const left: string[] = [];
+  const voice = {
+    snapshot: () => ({ room, microphone }),
+    disconnect: async () => { if (room) left.push(room); room = null; microphone = false; },
+  };
+  let attach = Promise.resolve();
+  const source = { ...front, calls: { ...front.calls, answerExternal: async () => { await attach; } } };
+  rings.foreground(source);
+  rings.inCall('first', async ring => {
+    const next = new CallAttempt(voice, ring.id);
+    await next.answerWaiting(async () => {
+      await source.calls.answerExternal();
+      assert.equal(await next.open(async () => {
+        await voice.disconnect();
+        room = ring.id;
+        microphone = true;
+        return true;
+      }, ring.replacing), true);
+    });
+  });
+  for (const enabled of [false, true]) {
+    microphone = enabled;
+    rings.receive(source, event(107, 'refusal-' + enabled));
+    attach = Promise.reject(new Error('404'));
+    await assert.rejects(rings.answerWaiting(rings.read()!.id), /404/);
+    assert.deepEqual(voice.snapshot(), { room: 'first', microphone: enabled });
+    assert.deepEqual(left, []);
+  }
+  rings.receive(source, event(107, 'pickup'));
+  const id = rings.read()!.id;
+  const done = Promise.withResolvers<void>();
+  attach = done.promise;
+  const answering = rings.answerWaiting(id);
+  await rings.answerWaiting(id);
+  rings.receive(source, event(107, 'third'));
+  assert.equal(rings.read(), null);
+  assert.deepEqual(left, []);
+  done.resolve();
+  await answering;
+  assert.deepEqual(left, ['first']);
+  assert.equal(room, id);
+  assert.equal(rings.read()?.messageId, 'third');
 });

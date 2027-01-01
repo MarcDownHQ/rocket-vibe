@@ -257,6 +257,7 @@ final class VoiceEngine {
   }
 
   func external(_ id: String, _ identity: String, _ answering: Bool, _ video: Bool, _ media: Fields) async -> Bool {
+    if let replacing = media["replacing"] as? String, !answering || roomID != replacing { return false }
     do {
       try await begin(id, mic: true)
       let call = makePeer()

@@ -4,7 +4,7 @@ import type { Provider } from '@rocket-vibe/provider-api/provider';
 import { CALL_COLLECTION, type CallPush } from '@rocket-vibe/provider-teams/trouter';
 
 type Source = Pick<Provider, 'identity' | 'callSignal'> & {
-  calls?: Pick<NonNullable<Provider['calls']>, 'decline'>;
+  calls?: Pick<NonNullable<Provider['calls']>, 'decline' | 'answerExternal'>;
 };
 type Ring = Extract<CallSignal, { kind: 'ring' }> & {
   id: string;
@@ -12,7 +12,11 @@ type Ring = Extract<CallSignal, { kind: 'ring' }> & {
   user: string;
   until: number;
   answering: boolean;
+  replacing?: string;
 };
+
+type Answer = NonNullable<NonNullable<Source['calls']>['answerExternal']>;
+type Active = { id: string; replace: (ring: Ring, answer: Answer) => Promise<void> };
 
 type Invitation = { ring: Ring; event: DdpEvent; source: Source; waited: boolean };
 
@@ -25,6 +29,8 @@ type System = {
 };
 
 export class TeamsRings {
+  private active: Active | null = null;
+  private switching = false;
   private current: Invitation | null = null;
   private readonly waiting = new Map<string, Invitation>();
   private front: Source | null = null;
@@ -37,6 +43,46 @@ export class TeamsRings {
 
   constructor(system: System) {
     this.system = system;
+  }
+
+  inCall(id: string, replace: Active['replace']): () => void {
+    const active = { id, replace };
+    this.active = active;
+    this.retarget(id);
+    return () => {
+      if (this.active !== active) return;
+      this.active = null;
+      this.retarget(undefined);
+    };
+  }
+
+  private retarget(replacing: string | undefined): void {
+    const pending = this.current;
+    if (!pending || pending.ring.answering || pending.ring.replacing === replacing) return;
+    this.dismiss();
+    pending.waited = true;
+    pending.ring = { ...pending.ring, id: this.system.id(), replacing };
+    this.refresh();
+  }
+
+  async answerWaiting(id: string): Promise<void> {
+    const current = this.current;
+    const active = this.active;
+    if (!current || current.ring.id !== id || !active || current.ring.replacing !== active.id || this.switching) return;
+    if (current.ring.declineOnly || current.ring.answering) return;
+    if (current.ring.until <= Date.now()) return this.clear(true);
+    const source = this.front && this.matches(this.front) ? this.front : current.source;
+    if (source !== current.source) source.callSignal?.(current.event);
+    const answer = source.calls?.answerExternal;
+    this.switching = true;
+    this.clear();
+    try {
+      if (!answer) throw new Error('call_not_answerable');
+      await active.replace(current.ring, answer);
+    } finally {
+      this.switching = false;
+      this.advance();
+    }
   }
 
   subscribe = (listener: () => void) => {
@@ -87,6 +133,7 @@ export class TeamsRings {
     if (this.seen.has(key) || this.ended.has(key) || this.waiting.has(key)) return;
     if (source !== this.front && !this.system.enabled(origin)) return;
     const occupied = new Set<string>();
+    if ((this.active || this.current || this.switching) && push.thread) occupied.add(push.thread);
     for (const invitation of [this.current, ...this.waiting.values()]) {
       const active = invitation?.ring;
       if (active && active.origin === origin && active.user === user) occupied.add(active.rid);
@@ -96,12 +143,13 @@ export class TeamsRings {
     this.seen.add(key);
     if (this.seen.size > 200) this.seen.delete(this.seen.values().next().value!);
     const ring = { ...signal, id: this.system.id(), origin, user, until: Date.now() + SERVER_RING_MS, answering: false };
-    const next = { ring, source, event, waited: this.current !== null };
-    if (this.current) this.waiting.set(key, next);
+    const next = { ring, source, event, waited: this.current !== null || this.switching };
+    if (next.waited) this.waiting.set(key, next);
     else this.display(next);
   }
 
   private display(next: Invitation): void {
+    if (this.active) next.ring = { ...next.ring, replacing: this.active.id };
     this.current = next;
     this.timer = setTimeout(() => this.clear(true), next.ring.until - Date.now());
     this.refresh();
@@ -139,7 +187,7 @@ export class TeamsRings {
 
   accept(id: string): boolean {
     const current = this.current;
-    if (!current || current.ring.id !== id || current.ring.answering || current.ring.declineOnly) return false;
+    if (!current || current.ring.id !== id || current.ring.answering || current.ring.declineOnly || current.ring.replacing) return false;
     if (current.ring.until <= Date.now()) {
       this.clear();
       return false;
@@ -169,7 +217,12 @@ export class TeamsRings {
     const previous = this.current;
     this.current = null;
     this.dismiss();
-    if (missed && previous?.waited && !previous.ring.answering) this.system.missed(previous.ring);
+    if (missed && previous && (previous.waited || previous.ring.replacing) && !previous.ring.answering) this.system.missed(previous.ring);
+    if (this.switching) this.emit();
+    else this.advance();
+  }
+
+  private advance(): void {
     for (const [key, next] of this.waiting) {
       this.waiting.delete(key);
       const { ring } = next;
