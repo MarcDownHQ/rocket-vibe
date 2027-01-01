@@ -116,6 +116,9 @@ import { mountReminders } from './reminders.ts';
 import { mountLocalSearch } from './localSearch.ts';
 import { applyKeptOnline } from '../lib/keepOnline.ts';
 
+/** How often a socket lost during a call is asked for again. */
+const REDIAL_MS = 5000;
+
 /** The kinds of message the engine names and `wa.kind.*` labels. */
 const WHATSAPP_KINDS: ReadonlySet<string> = new Set([
   'image', 'gif', 'video', 'audio', 'voice', 'document', 'sticker',
@@ -821,6 +824,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         // no stream will correct it while in the background.
         presence.invalidate();
       });
+      const stopRedial = callLink.during(REDIAL_MS, () => { if (!discarded && ddp.state === 'closed') resume(); });
       const appStateSub = AppState.addEventListener('change', (appState) => {
         if (discarded) return;
         const kept = wanted;
@@ -830,6 +834,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       onAbort = () => {
         appStateSub.remove();
         stopLink();
+        stopRedial();
         // E2E plaintext does not survive the end of the session. `e2eUnlocked`
         // writes the decrypted text into the `text` column (lib/sync.ts), and
         // the project already acknowledges that this plaintext must be able to

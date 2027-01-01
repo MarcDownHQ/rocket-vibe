@@ -62,6 +62,8 @@ pub struct TeamsSync {
     presence_route: Mutex<Option<(String, String)>>,
     /// Whether the chat socket, which the calls' pushes come through, is up.
     socket: tokio::sync::watch::Sender<bool>,
+    /// The account's sockets, until it is closed.
+    live: Mutex<Option<super::live::LiveHandle>>,
     /// Whether this connection holds my status online ("Keep my status online").
     keep_online: AtomicBool,
     /// Whether stored rows showing people by id were named this session.
@@ -99,6 +101,7 @@ impl TeamsSync {
             suggested_groups: Mutex::default(),
             presence_route: Mutex::default(),
             socket: tokio::sync::watch::channel(true).0,
+            live: Mutex::default(),
             keep_online: AtomicBool::new(true),
             named_stored: AtomicBool::new(false),
             read_positions: Mutex::default(),
@@ -1085,6 +1088,24 @@ impl TeamsSync {
             *self.presence_route.lock().unwrap() = None;
         }
         self.socket.send_if_modified(|was| std::mem::replace(was, up) != up);
+    }
+
+    pub(crate) fn set_live(&self, live: Option<super::live::LiveHandle>) {
+        *self.live.lock().unwrap() = live;
+    }
+
+    /// Has the sockets prove they still work, a call's media just cut.
+    pub(crate) fn prove_sockets(&self) {
+        if let Some(live) = &*self.live.lock().unwrap() {
+            live.prove();
+        }
+    }
+
+    /// Connects again at once, whatever the session's pause between its tries.
+    pub(crate) fn reopen_sockets(&self) {
+        if let Some(live) = &*self.live.lock().unwrap() {
+            live.open();
+        }
     }
 
     pub(crate) fn socket(&self) -> tokio::sync::watch::Receiver<bool> {

@@ -13,7 +13,7 @@ use rv_core::store::Store;
 use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
 use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
-use rv_core::voice::{Ended, Share, Snapshot, VoiceController};
+use rv_core::voice::{ConnectionState, Ended, Share, Snapshot, VoiceController};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -933,6 +933,56 @@ async fn an_answer_at_the_new_address_is_taken() {
     call.asked("/placed/notifications", 1).await;
     call.takes_offer(&placed, 1).await;
     call.until(|s| s.share() == Share::On).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(call.asks_for("/placed/offer"), 1, "offered again");
+}
+
+#[tokio::test]
+async fn a_restart_teams_refuses_over_another_negotiation_goes_out_again() {
+    for (input, fresh) in [("cut", false), ("cut:server", true)] {
+        let busy = Arc::new(AtomicBool::new(true));
+        let (call, placed) = Call::unlisted(while_busy(busy.clone())).await;
+        call.voice.select_input(input).await;
+        let refused = call.asked("/placed/offer", 1).await;
+        busy.store(false, Ordering::SeqCst);
+        let since = tokio::time::Instant::now();
+        let again = call.takes_offer(&placed, 2).await;
+        assert!(since.elapsed() < Duration::from_secs(2), "{:?}", since.elapsed());
+        for offer in [refused, again] {
+            assert_eq!(offer["mediaNegotiation"]["mediaContent"]["newOffer"], fresh, "not a restart");
+        }
+        call.until(|s| s.state == ConnectionState::Connected).await;
+        assert_eq!(call.asks_for("/placed/offer"), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_restart_waits_for_the_socket_and_goes_out_at_its_new_address() {
+    let (call, placed) = Call::with_bob().await;
+    call.teams.set_socket(false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    call.voice.select_input("cut").await;
+    call.until(|s| s.state == ConnectionState::Reconnecting).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(call.never_asked("/placed/offer"), "offered while no answer could come");
+    call.moves("https://trouter/moved/");
+    call.teams.set_socket(true);
+    let back = tokio::time::Instant::now();
+    call.takes_offer(&placed, 1).await;
+    assert!(back.elapsed() < Duration::from_secs(1), "{:?}", back.elapsed());
+    assert_eq!(call.told("/placed/offer", "https://trouter/moved/"), 1, "answered at the old address");
+    call.until(|s| s.state == ConnectionState::Connected).await;
+}
+
+#[tokio::test]
+async fn a_restart_is_answered_at_an_address_that_moved_meanwhile() {
+    let (call, placed) = Call::with_bob().await;
+    call.voice.select_input("cut").await;
+    call.asked("/placed/offer", 1).await;
+    call.moves("https://trouter/moved/");
+    call.asked("/placed/notifications", 1).await;
+    call.takes_offer(&placed, 1).await;
+    call.until(|s| s.state == ConnectionState::Connected).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(call.asks_for("/placed/offer"), 1, "offered again");
 }

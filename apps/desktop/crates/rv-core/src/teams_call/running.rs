@@ -21,10 +21,12 @@ use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
 use crate::teams::datachannel::{self, Channel, Routing};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
-use crate::voice::{Ended, LocalOffer, ShareEnd, VoiceController};
+use crate::voice::{ConnectionState, Ended, LocalOffer, ShareEnd, VoiceController};
 use rv_provider::rest::RestError;
 
 const ROUTE_CHECK: Duration = Duration::from_secs(2);
+/// How often a socket lost during a call is asked for again.
+const REOPENED: Duration = Duration::from_secs(5);
 /// How long a refused address waits before it is told again.
 const TELL_AGAIN: [Duration; 5] = [
     Duration::from_secs(1),
@@ -240,6 +242,8 @@ struct Retry {
     since: Option<Instant>,
     waits: usize,
     at: Option<Instant>,
+    /// Whether what goes out again restarts the connection, whatever this side sends.
+    restarts: bool,
 }
 
 impl Retry {
@@ -448,6 +452,11 @@ async fn drive(
     let mut offers = voice.local_offers();
     let mut data = voice.data();
     let mut socket = teams.socket();
+    if !*socket.borrow_and_update() {
+        voice.signalling(false).await;
+    }
+    let mut reopened = Instant::now();
+    let mut cut = false;
     let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
     let mut check = tokio::time::interval(ROUTE_CHECK);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -482,10 +491,18 @@ async fn drive(
                 if matches!(change, Err(RecvError::Closed)) || voice.snapshot().ended.is_some() {
                     break Over::LEFT;
                 }
+                let before = std::mem::replace(&mut cut, voice.snapshot().state == ConnectionState::Reconnecting);
+                if cut && !before {
+                    teams.prove_sockets();
+                }
                 call.tell().await;
                 call.speak(false).await;
             }
             _ = check.tick() => {
+                if !*socket.borrow() && reopened.elapsed() >= REOPENED {
+                    reopened = Instant::now();
+                    teams.reopen_sockets();
+                }
                 call.follow_route().await;
                 call.offers_due().await;
                 call.tell().await;
@@ -509,6 +526,10 @@ async fn drive(
             Ok(()) = socket.changed() => {
                 let up = *socket.borrow_and_update();
                 record.step("socket", &[Fact::Word(if up { "back" } else { "lost" })]);
+                if up {
+                    call.follow_route().await;
+                }
+                voice.signalling(up).await;
             }
             Ok(frame) = data.recv(), if call.group.is_some() => heard(&frame),
             Ok(()) = offers.changed(), if call.answered => {
@@ -1041,7 +1062,8 @@ impl<'a> Live<'a> {
         self.layout.withdraw();
         let Some(offered) = self.offered.take() else { return };
         let wanted = std::mem::replace(&mut self.agreed, offered.before);
-        if again && offered.renewal == Renewal::Change && self.retry.refused(offered.at, Instant::now()) {
+        if again && self.retry.refused(offered.at, Instant::now()) {
+            self.retry.restarts = offered.renewal != Renewal::Change;
             return;
         }
         self.retry = Retry::default();
@@ -1058,7 +1080,7 @@ impl<'a> Live<'a> {
             self.withdraw(true).await;
         }
         if self.retry.at.is_some_and(|at| at <= Instant::now()) {
-            if sending(self.voice) == self.agreed {
+            if !self.retry.restarts && sending(self.voice) == self.agreed {
                 self.retry = Retry::default();
                 self.voice.offer_rejected().await;
                 return;

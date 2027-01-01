@@ -12,6 +12,7 @@ function account(t: TestContext, ttl?: number) {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const asked: { kind: 'chat' | 'calls'; at: number }[] = [], registered: string[] = [], sockets: Socket[] = [];
   const refused = { chat: false, calls: false };
+  const heartbeats: string[] = [], silent = { now: false };
   const fetcher = (async (url: string, init?: RequestInit) => {
     if (url.includes('/v4/a')) {
       const kind = url.includes('SkypeSpaces') ? 'calls' as const : 'chat' as const;
@@ -32,7 +33,7 @@ function account(t: TestContext, ttl?: number) {
     fetch: fetcher, random: () => 0,
     createSocket: (url) => {
       const name = /\/\/(\w+)\./.exec(url)![1]!;
-      const ws: WebSocketLike = { send: (data) => { if (data === '2::') setImmediate(() => ws.onmessage?.({ data: '5:::{"name":"trouter.noop"}' })); }, close: () => { socket.closed = true; }, onopen: null, onmessage: null, onclose: null, onerror: null };
+      const ws: WebSocketLike = { send: (data) => { if (data === '2::') heartbeats.push(name); if (data === '2::' && !silent.now) setImmediate(() => ws.onmessage?.({ data: '5:::{"name":"trouter.noop"}' })); }, close: () => { socket.closed = true; }, onopen: null, onmessage: null, onclose: null, onerror: null };
       const socket: Socket = { kind: name.startsWith('chat') ? 'chat' : 'calls', name, ws, closed: false };
       sockets.push(socket);
       setImmediate(() => ws.onmessage?.({ data: '1::' }));
@@ -48,7 +49,7 @@ function account(t: TestContext, ttl?: number) {
   const drop = async (name: string) => { sockets.find((s) => s.name === name)!.ws.onclose?.({}); await settle(); };
   const asks = (kind: 'chat' | 'calls') => asked.filter((a) => a.kind === kind).map((a) => a.at);
   const connect = async () => { const done = trouter.connect(); await settle(); await done; await settle(); };
-  return { trouter, asks, registered, sockets, refused, pass, drop, connect };
+  return { trouter, heartbeats, silent, asks, registered, sockets, refused, pass, drop, connect };
 }
 
 test('each wait before the calls socket is asked for again is longer, the first one at most a second', () => {
@@ -115,4 +116,29 @@ test('a closed socket has no address, and calls go on ringing while the chat one
   assert.ok(sockets.filter((s) => s.kind === 'calls').every((s) => s.closed));
   await pass(60_000, 10_000);
   assert.equal(sockets.length, 3, 'asked for again once closed on purpose');
+});
+
+test('asked to prove itself, a silent socket is closed within seconds and one that answers is kept', async (t) => {
+  const { trouter, heartbeats, silent, asks, pass, sockets, connect } = account(t);
+  let losses = 0;
+  trouter.onLoss(() => { losses += 1; });
+  await connect();
+  const before = heartbeats.length;
+  const kept = trouter.checkAlive();
+  assert.deepEqual(heartbeats.slice(before).sort(), ['calls1', 'chat1']);
+  await pass(500);
+  assert.equal(await kept, true);
+  await pass(5000);
+  assert.deepEqual([losses, sockets.length], [0, 2]);
+  silent.now = true;
+  const proof = trouter.checkAlive();
+  void trouter.checkAlive();
+  await pass(3500);
+  assert.equal(losses, 0);
+  await pass(500);
+  assert.equal(await proof, false);
+  assert.deepEqual([losses, trouter.state], [1, 'closed']);
+  await pass(1000);
+  assert.equal(asks('calls').length, 2, 'the calls socket was left dead');
+  assert.equal(await trouter.checkAlive(), false);
 });

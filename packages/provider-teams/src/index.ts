@@ -279,6 +279,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
     up: (handle) => listener.onUp(handle),
+    prove: () => void listener.checkAlive(),
     answering: (room) => {
       if (ringing?.rid !== room) return null;
       const { record } = ringing;

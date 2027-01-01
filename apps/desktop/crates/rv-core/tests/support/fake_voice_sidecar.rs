@@ -11,6 +11,8 @@
 //! An external call offers once connected and again each time its camera or
 //! screen changes, unless its video came up front; the videos named by `RemoteVideos`
 //! show on `peer`.
+//! Choosing the input `cut` or `cut:server` cuts its media: it restarts the
+//! connection, the same one or a new one, while `Signalling` says it can.
 //! The token is used as the local identity, followed by `#<key>` in an
 //! encrypted session (the key `SetKey` replaces), so tests see what it got.
 //! Video: once connected, a 4 by 2 frame of `peer`'s camera; the camera and the
@@ -85,6 +87,8 @@ struct Offers {
     made: u32,
     pending: bool,
     deferred: bool,
+    /// The media is cut: an offer restarts it, on a new connection when true.
+    cut: Option<bool>,
 }
 
 impl Offers {
@@ -92,7 +96,7 @@ impl Offers {
         self.made += 1;
         (self.pending, self.deferred) = (true, false);
         let sdp = described(format!("offer {}", self.made)) + &self.theirs;
-        emit(Event::LocalOffer { sdp, restart: false, fresh });
+        emit(Event::LocalOffer { sdp, restart: self.cut == Some(false), fresh: fresh || self.cut == Some(true) });
     }
 
     fn offered(&mut self, sdp: &str) {
@@ -148,6 +152,7 @@ fn main() {
     let mut listed: Vec<Participant> = Vec::new();
     let mut up_front = false;
     let mut waiting = false;
+    let mut unreachable = false;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(command) = serde_json::from_str::<Command>(&line) else {
@@ -208,6 +213,12 @@ fn main() {
                 }
             }
             Command::NewOffer => offers.make(true),
+            Command::Signalling { up } => {
+                unreachable = !up;
+                if up && offers.cut.is_some() {
+                    offers.make(false);
+                }
+            }
             Command::RemoteOffer { sdp, fresh, data_channel } => {
                 offers.offered(&sdp);
                 let sdp = described(format!("{sdp}:{fresh}:{}", data_channel.unwrap_or_default()));
@@ -216,6 +227,9 @@ fn main() {
                 offers.settled();
             }
             Command::RemoteAnswer { .. } => {
+                if offers.cut.take().is_some() {
+                    emit(Event::State { state: ConnectionState::Connected });
+                }
                 emit(Event::MediaState { state: MediaState::Connected });
                 emit(Event::Media { sample: MediaSample { sent: 500, received: 499, ..MediaSample::default() } });
                 offers.settled();
@@ -266,6 +280,14 @@ fn main() {
                 inputs: vec![Device { id: "mic-1".into(), name: "Fake microphone".into(), default: true }],
                 outputs: vec![Device { id: "spk-1".into(), name: "Fake speakers".into(), default: true }],
             }),
+            Command::SetInput { device } if device.starts_with("cut") => {
+                offers.cut = Some(device == "cut:server");
+                emit(Event::MediaState { state: MediaState::Disconnected });
+                emit(Event::State { state: ConnectionState::Reconnecting });
+                if !unreachable {
+                    offers.make(false);
+                }
+            }
             Command::SetInput { device } | Command::SetOutput { device } => {
                 if !["", "mic-1", "spk-1"].contains(&device.as_str()) {
                     emit(Event::Error { code: "device_not_found".into() });

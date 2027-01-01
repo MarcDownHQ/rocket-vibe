@@ -865,6 +865,12 @@ impl VoiceController {
         self.command(Command::OfferRejected { again: true }).await;
     }
 
+    /// Whether the external call's other side can be reached, and answer: the
+    /// sidecar restarts a cut connection only while it can.
+    pub async fn signalling(&self, up: bool) {
+        self.command(Command::Signalling { up }).await;
+    }
+
     /// An offer of a new peer connection, for a call that goes on with someone
     /// else; `None` when it does not come in time.
     pub async fn new_offer(&self) -> Option<String> {

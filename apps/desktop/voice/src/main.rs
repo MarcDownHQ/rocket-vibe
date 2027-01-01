@@ -13,6 +13,7 @@ mod gathering;
 mod h264;
 mod pcm_rate;
 mod pcm_video;
+mod recovery;
 mod screen_audio;
 mod video;
 #[cfg(target_os = "macos")]
@@ -448,6 +449,7 @@ impl Voice {
             | Command::RemoteOffer { .. }
             | Command::RemoteAnswer { .. }
             | Command::OfferRejected { .. }
+            | Command::Signalling { .. }
             | Command::NewOffer
             | Command::RemoteRoster { .. }
             | Command::RemoteVideos { .. }

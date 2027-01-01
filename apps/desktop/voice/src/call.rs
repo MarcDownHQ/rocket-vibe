@@ -36,6 +36,7 @@ use tokio::sync::mpsc;
 
 use crate::gathering::Gathering;
 use crate::pcm_video::{self, PcmVideo};
+use crate::recovery::{Next, Recovery};
 use crate::video::{self, Capture, Frames, Internal, Watched};
 use crate::{RECOVERY, audio, diagnose, emit, error, level, report};
 
@@ -73,10 +74,6 @@ const FIRST_CANDIDATE: Duration = Duration::from_millis(500);
 /// [`GATHERING`] for a session that [`CallSignaling::leaves_early`]: with the
 /// loop's tick, its descriptions are out within 1.5 s.
 const LEAVES_BY: Duration = Duration::from_millis(1300);
-const CUT_DIRECT: Duration = Duration::from_secs(5);
-const CUT_SERVER: Duration = Duration::from_secs(10);
-const RENEWING: Duration = Duration::from_secs(20);
-const RESTARTS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Renewal {
@@ -329,7 +326,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         if call.pc.is_some() {
                             debug("a new connection offered: answered on a new peer connection");
                             call.retire();
-                            call.renewing = Some(tokio::time::Instant::now());
+                            call.recovery.renewing(tokio::time::Instant::now());
                         }
                     }
                     if !call.ensure_pc(factory, false, &peer_tx, microphone, &*session) {
@@ -348,7 +345,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                             if yielded {
                                 debug("offers crossed: this side's goes again");
                                 call.offering = None;
-                                call.deferred = true;
+                                call.deferred = !call.recovery.again(tokio::time::Instant::now());
                             }
                             sync_video(session, factory, call, share).await;
                             if offer_deferred(session, call).await.is_err() {
@@ -396,9 +393,16 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     call.offering = None;
                     call.deferred = false;
                     debug("offer refused: back to the last one agreed");
-                    if again && reoffer(session, call).await.is_err() {
+                    let now = tokio::time::Instant::now();
+                    if !again {
+                        call.recovery.refused(now);
+                    } else if !call.recovery.again(now) && reoffer(session, call).await.is_err() {
                         return Stop::Lost("other".to_owned());
                     }
+                }
+                Some(Ok(Command::Signalling { up })) => {
+                    debug(if up { "signalling back" } else { "signalling lost" });
+                    call.recovery.signalling(up, tokio::time::Instant::now());
                 }
                 Some(Ok(Command::RemoteVideos { videos })) => {
                     if let Some(video) = &mut call.video {
@@ -575,26 +579,20 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     emit(Event::MediaState { state: media_state(state) });
                     match state {
                         PeerConnectionState::Connected => {
-                            call.cut_since = None;
-                            call.renewing = None;
-                            call.restarts = 0;
+                            call.recovery.recovered();
                             call.settle();
-                            if !call.connected {
-                                call.connected = true;
-                                emit(Event::State { state: State::Connected });
-                            }
+                            call.connected = true;
+                            emit(Event::State { state: State::Connected });
                         }
-                        PeerConnectionState::Disconnected if session.restarts_ice() && call.connected => {
-                            call.cut_since.get_or_insert_with(tokio::time::Instant::now);
-                        }
-                        PeerConnectionState::Failed
-                            if session.restarts_ice() && call.connected && call.renewing.is_some() => {}
-                        PeerConnectionState::Failed
-                            if session.restarts_ice() && call.connected && call.restarts < RESTARTS =>
+                        PeerConnectionState::Disconnected | PeerConnectionState::Failed
+                            if session.restarts_ice() && call.connected =>
                         {
-                            if !restart(session, factory, call, &peer_tx, microphone).await {
-                                session.leave().await;
-                                return Stop::Lost("connection_failed".to_owned());
+                            emit(Event::State { state: State::Reconnecting });
+                            let now = tokio::time::Instant::now();
+                            if state == PeerConnectionState::Failed {
+                                call.recovery.failed(now);
+                            } else {
+                                call.recovery.cut(now, call.through_server(&*session));
                             }
                         }
                         PeerConnectionState::Failed => {
@@ -672,12 +670,12 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 }
             }
             _ = activity.tick() => {
-                let cut_for = if call.through_server(&*session) { CUT_SERVER } else { CUT_DIRECT };
-                let cut = call.renewing.is_none() && call.cut_since.is_some_and(|at| at.elapsed() > cut_for);
-                let stuck = call.renewing.is_some_and(|at| at.elapsed() > RENEWING);
-                if (cut || stuck)
-                    && (call.restarts >= RESTARTS || !restart(session, factory, call, &peer_tx, microphone).await)
-                {
+                let kept = match call.recovery.next(tokio::time::Instant::now()) {
+                    Next::Wait => true,
+                    Next::Restart => restart(session, factory, call, &peer_tx, microphone).await,
+                    Next::GiveUp => false,
+                };
+                if !kept {
                     session.leave().await;
                     return Stop::Lost("connection_failed".to_owned());
                 }
@@ -930,15 +928,13 @@ async fn restart<S: CallSignaling>(
     events: &mpsc::UnboundedSender<Peer>,
     microphone: &livekit::webrtc::audio_track::RtcAudioTrack,
 ) -> bool {
-    call.cut_since = None;
-    call.renewing = Some(tokio::time::Instant::now());
-    call.restarts += 1;
+    call.recovery.renewing(tokio::time::Instant::now());
     let fresh = call.through_server(&*session);
-    debug(&format!(
-        "connection cut: restart {} {}",
-        call.restarts,
-        if fresh { "on a new peer connection" } else { "of its ICE" }
-    ));
+    debug(if fresh {
+        "connection cut: restarted on a new peer connection"
+    } else {
+        "connection cut: its ICE restarted"
+    });
     if fresh {
         return offer_anew(factory, call, events, microphone, session).await;
     }
@@ -1294,9 +1290,7 @@ struct Call {
     /// A call carried as PCM: what its video shows.
     pcm_video: Option<Arc<pcm_video::Flags>>,
     old: Option<(PeerConnection, HashMap<String, tokio::task::JoinHandle<()>>)>,
-    cut_since: Option<tokio::time::Instant>,
-    renewing: Option<tokio::time::Instant>,
-    restarts: u8,
+    recovery: Recovery,
     renewal: Renewal,
     data_label: Option<String>,
 }
@@ -1329,9 +1323,7 @@ impl Call {
             receivers: 0,
             pcm_video: None,
             old: None,
-            cut_since: None,
-            renewing: None,
-            restarts: 0,
+            recovery: Recovery::default(),
             renewal: Renewal::Change,
             data_label: None,
         }
@@ -1360,8 +1352,7 @@ impl Call {
             pc.close();
         }
         self.settle();
-        self.cut_since = None;
-        self.renewing = None;
+        self.recovery.recovered();
         self.renewal = Renewal::Change;
         if let Some(video) = &mut self.video {
             video.drop_media();

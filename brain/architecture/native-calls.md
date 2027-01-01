@@ -1301,8 +1301,11 @@ The roster drops stale changes and excludes inactive and waiting endpoints.
 
 Direct calls restart ICE on the existing connection after a five-second interruption. A media server call
 waits ten seconds and negotiates a replacement connection while the previous one can still carry audio.
-A failed connection can restart immediately. Three consecutive attempts are allowed, with 20 seconds
-for each to connect. A direct call that becomes a group call answers the fresh offer on a new connection.
+A failed connection can restart immediately. A restart has 20 seconds to connect before the next one, and none
+is made while the chat socket is down, as its answer comes through it: the app tells the engine with
+`Signalling {up}` (`signalling` on Android). The call says "Reconnecting" and is given up 70 s after the cut,
+no earlier than 30 s after the socket is back, and after 120 s at the latest (`voice/src/recovery.rs`,
+`Recovery.kt`, DEC-20270101-1ee240). On iPhone nothing is restarted. A direct call that becomes a group call answers the fresh offer on a new connection.
 The SDP translator preserves extension lines and expands folded video sections before negotiation.
 
 Live checks still needed on each client include admission from a lobby, a channel with a running call,

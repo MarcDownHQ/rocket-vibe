@@ -63,6 +63,10 @@ export type CallDeps = {
   me: { mri: string; name: string };
   surl: string;
   route?: () => string | null;
+  /** Tells each loss and return of the socket. */
+  up?: (listener: (up: boolean) => void) => () => void;
+  /** Has the sockets prove they still work, the media just cut. */
+  prove?: () => void;
   record?: CallRecord;
 };
 type Step = Parameters<CallRecord['step']>[0];
@@ -503,6 +507,8 @@ class RunningCall {
   private offered: { at: number; renewal: Renewal; before: Sending } | null = null;
   private readonly retry = new Retry();
   private again: ReturnType<typeof setTimeout> | null = null;
+  /** Whether what goes out again restarts the connection, whatever this side sends. */
+  private restarts = false;
   private readonly acknowledged = new Set<string>();
 
   private readonly deps: CallDeps;
@@ -552,6 +558,13 @@ class RunningCall {
         this.step(() => this.tell());
       }) ?? (() => {}),
       engine.spoken?.(() => this.step(() => this.speak(false))) ?? (() => {}),
+      engine.media?.((news) => {
+        if (news.kind === 'state' && (news.state === 'disconnected' || news.state === 'failed')) this.deps.prove?.();
+      }) ?? (() => {}),
+      this.deps.up?.((up) => this.step(async () => {
+        if (up) await this.followRoute();
+        await engine.signalling?.(up);
+      })) ?? (() => {}),
       this.deps.over?.((over) => {
         const own = this.created.conversationController;
         if (this.answeredAt === null || Date.now() - this.answeredAt < SETTLED_MS) return;
@@ -703,15 +716,18 @@ class RunningCall {
   }
 
   /** What time alone makes due: the socket's route moved, an offer unanswered, or something told again. */
-  private async due(): Promise<void> {
+  private async followRoute(): Promise<void> {
     const route = this.deps.route?.() ?? null;
-    if (route !== null && route !== this.caller.surl) {
-      this.caller.surl = route;
-      this.record?.step('address', 'changed');
-      const now = Date.now();
-      this.telling = { leg: { at: now, failures: 0 }, conversation: { at: now, failures: 0 } };
-      await this.tellRoute();
-    }
+    if (route === null || route === this.caller.surl) return;
+    this.caller.surl = route;
+    this.record?.step('address', 'changed');
+    const now = Date.now();
+    this.telling = { leg: { at: now, failures: 0 }, conversation: { at: now, failures: 0 } };
+    await this.tellRoute();
+  }
+
+  private async due(): Promise<void> {
+    await this.followRoute();
     if (this.offered !== null && Date.now() - this.offered.at > ANSWER_MS) {
       this.record?.step('new offer', 'never answered');
       await this.withdraw(true);
@@ -950,10 +966,11 @@ class RunningCall {
     if (offered === null) return;
     this.offered = null;
     this.agreed = offered.before;
-    if (again && offered.renewal === 'change' && this.engine.offerAgain !== undefined) {
+    if (again && this.engine.offerAgain !== undefined) {
       const wait = this.retry.refused(offered.at, Date.now());
       if (wait !== null) {
         this.waitNoMore();
+        this.restarts = offered.renewal !== 'change';
         this.again = setTimeout(() => this.step(() => this.offerAgain()), wait);
         return;
       }
@@ -973,7 +990,7 @@ class RunningCall {
     if (this.again === null) return;
     this.again = null;
     const { camera, screen } = sendingOf(this.engine);
-    if (camera !== this.agreed.camera || screen !== this.agreed.screen) return this.engine.offerAgain?.();
+    if (this.restarts || camera !== this.agreed.camera || screen !== this.agreed.screen) return this.engine.offerAgain?.();
     this.retry.over();
     await this.engine.offerRejected?.();
   }

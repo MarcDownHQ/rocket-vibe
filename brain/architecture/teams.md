@@ -270,7 +270,9 @@ callbacks still live under the chat socket's path (`call_route`), which is forgo
 socket closes.
 The two registrations each last up to an hour and renew every 40 minutes.
 A shorter allocation bounds the registration and ends the socket. After
-100 seconds without traffic the client reconnects. A Skype token refused at the
+100 seconds without traffic the client reconnects. Asked to prove itself (`LiveHandle::prove`,
+`checkAlive`), a socket sends a heartbeat and is replaced after 4 s of silence: when a call's media is cut,
+and on the desktops when this machine reaches Trouter from another address (DEC-20270101-1ee240). A Skype token refused at the
 allocation, the handshake, the socket or the registrar is asked for anew once; a
 registration that fails to renew is tried again after 5 s, up to 120 s apart, while the
 held one has more than a minute left. A push received while the socket registers counts.
