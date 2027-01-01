@@ -1031,6 +1031,7 @@
     "crates/rv-teams/src/kinds.rs",
     "crates/rv-teams/src/lib.rs",
     "crates/rv-teams/src/live.rs",
+    "crates/rv-teams/src/live/transport.rs",
     "crates/rv-teams/src/marks.rs",
     "crates/rv-teams/src/media.rs",
     "crates/rv-teams/src/notes.rs",
