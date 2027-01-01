@@ -1071,7 +1071,7 @@ struct BackgroundCallCard: View {
                         let title = L("call.window_title", ["room": call.caller])
                         Task {
                             if let link = await app.answerBackgroundCall(call), let url = URL(string: link) {
-                                CallWindow.showAnswered(url, rid: call.rid, title: title, app: app)
+                                CallWindow.showAnswered(url, title: title, app: app)
                             }
                         }
                     }
@@ -1105,15 +1105,8 @@ struct RingingCallCard: View {
                     Button(L(call.endAndAnswer ? "call.end_and_answer" : "voice_session.accept")) {
                         let title = L("call.window_title", ["room": app.callerName(call)])
                         Task {
-                            if let chat = app.provider?.legacy, chat.teamsCallAnswerable(rid: call.rid),
-                               let native = await chat.answerTeamsCall(rid: call.rid, title: title) {
-                                NativeCallWindow.show(native, title: title)
-                                return
-                            }
                             if let link = await app.answerCall(call), let url = URL(string: link) {
-                                let legacy = app.provider?.legacy
-                                CallWindow.show(url, title: title, displayName: app.account?.username, chat: legacy,
-                                                teamsRoom: legacy?.isTeams() == true ? call.rid : nil, teamsJoin: true)
+                                CallWindow.showAnswered(url, title: title, app: app)
                             }
                         }
                     }

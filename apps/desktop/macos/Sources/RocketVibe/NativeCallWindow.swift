@@ -13,7 +13,7 @@ import SwiftUI
 final class NativeCallWindow: NSObject, NSWindowDelegate {
     private static var windows: [NativeCallWindow] = []
     private let window: NSWindow
-    private let call: JitsiCallSession
+    private let handle: CallHandle
     private var finishMeeting: (() -> Void)?
 
     /// `chat`, the call's room, goes beside the call behind a button.
@@ -25,7 +25,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     }
 
     private init(call: JitsiCallSession, title: String, chat: RoomModel?, app: AppModel?, outgoing: Bool, waitForPeer: Bool) {
-        self.call = call
+        handle = CallHandle(call)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -33,8 +33,13 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.center()
         window.delegate = self
-        let view = NativeCallView(call: call, title: title, chat: app == nil ? nil : chat,
-                                  outgoing: outgoing, waitForPeer: waitForPeer, close: { [weak self] in self?.window.close() })
+        let account = app?.sessionId
+        let view = NativeCallView(handle: handle, title: title, chat: app == nil ? nil : chat,
+                                  outgoing: outgoing || call.teamsOutgoing(), waitForPeer: waitForPeer,
+                                  resolveChat: { [weak app] rid in
+                                      guard let app, app.sessionId == account else { return nil }
+                                      return app.callChat(rid)
+                                  }, close: { [weak self] in self?.window.close() })
         if let app {
             window.contentView = NSHostingView(rootView: view.environment(app))
         } else {
@@ -43,21 +48,32 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        let call = self.call
+        let call = handle.call
         finishMeeting?()
         Task { await call.leave() }
         Self.windows.removeAll { $0 === self }
     }
 }
 
+@MainActor
+@Observable
+private final class CallHandle {
+    var call: JitsiCallSession
+    init(_ call: JitsiCallSession) { self.call = call }
+}
+
 private struct NativeCallView: View {
-    let call: JitsiCallSession
+    let handle: CallHandle
+    private var call: JitsiCallSession { handle.call }
     let title: String
     /// The call's room, its chat shown beside the call on demand.
-    let chat: RoomModel?
-    let outgoing: Bool
+    @State var chat: RoomModel?
+    @State var outgoing: Bool
     let waitForPeer: Bool
+    let resolveChat: (String) -> RoomModel?
     let close: () -> Void
+    @State private var openingTeams = false
+    @State private var linkFailed = false
     @State private var tone: AVAudioPlayerBox?
     @State private var held: AVAudioPlayerBox?
     @State private var ringingSince = Date()
@@ -112,7 +128,11 @@ private struct NativeCallView: View {
             }
             if state?.ended == true {
                 Spacer()
-                Button(L("call.close"), action: close).buttonStyle(.borderedProminent)
+                if call.isTeams() {
+                    teamsActions
+                } else {
+                    Button(L("call.close"), action: close).buttonStyle(.borderedProminent)
+                }
                 Spacer()
             } else {
                 let members = state?.members ?? []
@@ -207,7 +227,11 @@ private struct NativeCallView: View {
                             SharePicker(target: ShareTarget(call))
                         }
                     }
-                    VoiceHangUpButton(help: "call.hang_up", action: close)
+                    if call.isTeams() && connectedAt == nil {
+                        Button(L("voice.cancel"), role: .cancel, action: close)
+                    } else {
+                        VoiceHangUpButton(help: "call.hang_up", action: close)
+                    }
                 }
             }
         }
@@ -226,6 +250,7 @@ private struct NativeCallView: View {
         .onDisappear { tone?.stop(); tone = nil; held?.stop(); held = nil }
         .onReceive(tick) { _ in
             let next = call.state()
+            if chat == nil, let rid = call.teamsRoom(), let resolved = resolveChat(rid) { chat = resolved }
             let answered = waitForPeer && next.members.contains { !$0.local }
             if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90
                 || (!waitForPeer && !next.ringing) {
@@ -250,6 +275,42 @@ private struct NativeCallView: View {
             // Hung up here: nothing to show. Lost for good: the reason stays until closed.
             if next.ended && next.endedReason == nil { close() }
         }
+    }
+
+    @ViewBuilder
+    private var teamsActions: some View {
+        if let label = call.teamsRetryLabel() {
+            Button(L(label), action: retry).buttonStyle(.borderedProminent)
+        }
+        if call.teamsRoom() != nil {
+            Button(L("call.open_teams")) { openingTeams = true }
+                .disabled(openingTeams)
+                .task(id: openingTeams) {
+                    guard openingTeams else { return }
+                    let link = await call.teamsLink()
+                    guard !Task.isCancelled else { return }
+                    openingTeams = false
+                    guard let link, let url = URL(string: link), url.scheme == "https",
+                          teamsCallAllowed(url: link) else { linkFailed = true; return }
+                    linkFailed = !NSWorkspace.shared.open(url)
+                }
+            if linkFailed { Text(L("links.unavailable")) }
+        }
+        Button(L("call.close"), action: close)
+    }
+
+    private func retry() {
+        let previous = call
+        guard let next = previous.retryTeams(title: title) else { return }
+        handle.call = next
+        Task { await previous.leave() }
+        state = nil
+        connectedAt = nil
+        openingTeams = false
+        linkFailed = false
+        expanded = nil
+        ringingSince = Date()
+        outgoing = next.teamsOutgoing()
     }
 
     /// Someone: their camera filling the tile, else their initial.

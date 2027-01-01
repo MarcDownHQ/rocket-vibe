@@ -608,8 +608,8 @@ Built (desktop):
   go on unseen with the microphone open. Desktop: `VoiceController::attempt` marks where the preparation
   begins, `disconnect` ends every wait since (`unless_left`), `close` is for a call that failed. Mobile: the call
   screen opens its voice session through `lib/callAttempt.ts`, whatever the provider, and `provider-teams`
-  listens for the engine's `left` as soon as the session opens (`Presence`). SwiftUI shows no window until the
-  call is placed, so it has nothing to close, nor any way to cancel.
+  listens for the engine's `left` as soon as the session opens (`Presence`). SwiftUI can cancel Teams placement from its window.
+  WhatsApp still opens that window only after placement on SwiftUI.
 - **Android keeps the account connected during a call** (DEC-20261231-3fd300). The app used to close its
   socket as soon as it was no longer in front, which a permission dialog, the consent to share, a locked phone
   or the shared app all do: the answer to a share, a hold or the other side's hang-up was then lost.
@@ -702,7 +702,7 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   `a=mid` fix; a group chat's call; another network; SwiftUI (macOS CI only), Android on a
   device (Kotlin compiled only). Channels and meetings: below.
 - **Switching Teams calls on desktop** (DEC-20270101-76d2dc). An invitation during a live Teams call uses its own attachment link. An attachment failure leaves the existing voice process untouched. After attachment, offer validation and the replacement process greeting, the first process exits before the new process receives its microphone and connection commands. Only the call active at invitation time can be replaced.
-- **Retrying Teams on GPUI and GTK** (DEC-20270101-6bb0bb). A refusal before media connects stays in the same window as an established call that drops. The call window owns the attempt from the start, including profile lookup. Each explicit retry gets its own controller, so a late reply from an older attempt cannot change the new one.
+- **Retrying Teams on GPUI, GTK and SwiftUI** (DEC-20270101-6bb0bb, DEC-20270101-715ca8). A refusal before media connects stays in the same window as an established call that drops. The call window owns the attempt from the start, including profile lookup. Each explicit retry gets its own controller, so a late reply from an older attempt cannot change the new one.
 - **Retrying Teams on mobile** (DEC-20270101-def6dc). The call screen owns placement. A failed placement and a disconnected media session both show a reason. Retry mounts a new attempt. A call card keeps its meeting target, while a callback after a switch uses the current caller’s room and drops the original invitation and membership. Temporary ring keys cannot be dialled.
 - **Ending a Teams call** (DEC-20270101-e22743 and DEC-20270101-3636ad). A matching call end and a confirmed conversation end bypass the queue of ordinary signalling events. Both these events and a local hang-up cancel the running call’s requests, including the lease poll. A local leave is sent separately. A placement that has yet to return its leave link still cleans up a late success.
 - **Switching Teams calls on mobile** (DEC-20270101-bebe74). The ring queue ties the answer action to the active engine room. Android and iOS compare it again before closing the original peer and opening the new one. On Android the transition through idle ends the first provider session. A second invitation that expires or stops ringing produces one missed notice unless answered elsewhere.
@@ -720,8 +720,8 @@ ran 3 minutes (2026-11-07). The `a=mid` rewrite for hold and resume is in place 
   When the attached incoming direct leg provides a progress link, clients post
   `callProgress {status: ringing, sender, phrase: ringing}` while preparing the answer. Failure
   of that update does not cancel pickup. The web client's `updateParticipantProperties` is
-  still omitted. A live incoming call with these changes remains unverified. A ring without the offer, or
-  any failure, goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
+  still omitted. A live incoming call with these changes remains unverified. A ring without the offer
+  goes the way a call card's Join does (a group chat's ring is joined, not answered: below). Android does the same in `provider-teams`
   (`answerExternalCall`, `connectExternal(..., answering)`). SwiftUI switches to a background
   account before answering its ring. `callKeepAliveInterval` (2700 s): the call
   leg is kept alive (below, 2026-12-19).

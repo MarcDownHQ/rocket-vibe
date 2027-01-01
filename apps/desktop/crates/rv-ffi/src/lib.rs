@@ -42,6 +42,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rv_core::session::{self, Connection, Session, SessionEvent, SessionInfo};
+use rv_core::teams_call::WindowCall;
 use rv_core::timeline;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -708,36 +709,29 @@ impl Chat {
         jitsi_call::start_huddle(self.session.clone(), call_url, title).await
     }
 
-    /// Places a Teams call in this chat natively; None to open Teams' page instead.
     /// Joins a Mattermost channel's call natively (`mmcalls:<channel>`, the Calls plugin).
     pub async fn start_plugin_call(&self, call_id: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
         jitsi_call::start_plugin_call(self.session.clone(), call_id, title).await
     }
 
-    /// Whether the Teams call ringing in this room can be answered natively.
-    pub fn teams_call_answerable(&self, rid: String) -> bool {
-        self.session.teams_call_answerable(&rid)
+    pub fn answer_teams_call(&self, rid: String, title: String) -> Arc<jitsi_call::JitsiCallSession> {
+        let call = WindowCall::incoming(self.session.clone(), &rid);
+        jitsi_call::JitsiCallSession::teams(call, title)
     }
 
-    /// Answers the Teams call ringing in this room natively; None to open its page instead.
-    pub async fn answer_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
-        jitsi_call::answer_teams(self.session.clone(), rid, title).await
+    pub fn start_teams_call(&self, rid: String, title: String) -> Arc<jitsi_call::JitsiCallSession> {
+        let call = WindowCall::new(self.session.clone(), rv_core::teams_call::Target::Room(rid));
+        jitsi_call::JitsiCallSession::teams(call, title)
     }
 
-    pub async fn start_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
-        jitsi_call::start_teams(self.session.clone(), rid, title, false).await
+    pub fn join_teams_call(&self, rid: String, call_id: String, title: String) -> Arc<jitsi_call::JitsiCallSession> {
+        let call = WindowCall::card(self.session.clone(), rid, call_id);
+        jitsi_call::JitsiCallSession::teams(call, title)
     }
 
-    /// Joins the Teams call running in this room (a call card's Join); None when
-    /// it cannot be carried natively.
-    pub async fn join_teams_call(&self, rid: String, title: String) -> Option<Arc<jitsi_call::JitsiCallSession>> {
-        jitsi_call::start_teams(self.session.clone(), rid, title, true).await
-    }
-
-    /// Whether this Teams room's call, started or joined, runs natively: a
-    /// channel's or a meeting chat's (`start_teams_call` joins it).
-    pub fn teams_thread_call(&self, rid: String) -> bool {
-        self.session.teams_thread_call(&rid)
+    pub fn call_teams_person(&self, username: String, title: String) -> Arc<jitsi_call::JitsiCallSession> {
+        let call = WindowCall::profile(self.session.clone(), username);
+        jitsi_call::JitsiCallSession::teams(call, title)
     }
 
     pub fn is_slack(&self) -> bool {

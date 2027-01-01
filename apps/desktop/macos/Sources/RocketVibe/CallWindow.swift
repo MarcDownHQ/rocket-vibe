@@ -21,11 +21,9 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     /// the cookie it goes to the browser, signed in there.
     /// A Jitsi Meet or kMeet meeting runs natively first (`NativeCallWindow`,
     /// `displayName` its name there); its page opens when that cannot be done.
-    /// A Teams call started in a chat (`teamsRoom`), or joined there (`teamsJoin`,
-    /// a call card's Join), runs natively; failing that, `teamsElsewhere` says so.
     /// `room` and `app` put the room's chat beside a call carried natively.
     static func show(_ url: URL, title: String, slackCookie: String? = nil, displayName: String? = nil, chat: Chat? = nil,
-                     teamsRoom: String? = nil, teamsJoin: Bool = false, room: String? = nil, app: AppModel? = nil) {
+                     room: String? = nil, app: AppModel? = nil) {
         let beside = room.flatMap { app?.callChat($0) }
         // A Mattermost Calls plugin call runs natively only: it has no page.
         if url.scheme == "mmcalls" {
@@ -35,23 +33,6 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
                     NativeCallWindow.show(native, title: title, chat: beside, app: app)
                 } else {
                     NSSound.beep()
-                }
-            }
-            return
-        }
-        if let teamsRoom, let chat {
-            Task {
-                let native: JitsiCallSession?
-                if teamsJoin {
-                    native = await chat.joinTeamsCall(rid: teamsRoom, title: title)
-                } else {
-                    native = await chat.startTeamsCall(rid: teamsRoom, title: title)
-                }
-                if let native {
-                    NativeCallWindow.show(native, title: title, chat: beside, app: app,
-                                          outgoing: !teamsJoin && !chat.teamsThreadCall(rid: teamsRoom))
-                } else {
-                    teamsElsewhere(url)
                 }
             }
             return
@@ -92,10 +73,8 @@ final class CallWindow: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
         open(url, title: title, slackCookie: slack ? slackCookie : nil, finishMeeting: finishMeeting)
     }
 
-    static func showAnswered(_ url: URL, rid: String, title: String, app: AppModel) {
-        let legacy = app.provider?.legacy
-        show(url, title: title, displayName: app.account?.username, chat: legacy,
-             teamsRoom: legacy?.isTeams() == true ? rid : nil, teamsJoin: true)
+    static func showAnswered(_ url: URL, title: String, app: AppModel) {
+        show(url, title: title, displayName: app.account?.username, chat: app.provider?.legacy)
     }
 
     /// A Teams call the app cannot carry: said so, with Teams in the browser.

@@ -84,7 +84,7 @@ struct RocketVibeApp: App {
             Task { try? await app.provider?.send(rid: rid, text: text) }
         }
         app.appIsActive = { NSApp.isActive }
-        app.onNativeCall = { native, title in NativeCallWindow.show(native, title: title) }
+        app.onNativeCall = { [weak app] native, title in NativeCallWindow.show(native, title: title, app: app) }
         app.onIncoming = { [app] incoming in
             let watching = NSApp.isActive && app.room?.rid == incoming.rid
             if !watching { notifier.show(incoming, scope: app.native?.notificationKey(rid: incoming.rid)) }
@@ -133,7 +133,7 @@ struct RocketVibeApp: App {
                 NSApp.activate()
                 if accept {
                     let title = L("call.window_title", ["room": call.caller])
-                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { CallWindow.showAnswered(url, rid: call.rid, title: title, app: app) } }
+                    Task { if let link = await app.answerBackgroundCall(call), let url = URL(string: link) { CallWindow.showAnswered(url, title: title, app: app) } }
                 } else {
                     app.declineBackgroundCall(call)
                 }
@@ -144,15 +144,8 @@ struct RocketVibeApp: App {
             if accept {
                 let title = L("call.window_title", ["room": app.callerName(call)])
                 Task {
-                    if let chat = app.provider?.legacy, chat.teamsCallAnswerable(rid: call.rid),
-                       let native = await chat.answerTeamsCall(rid: call.rid, title: title) {
-                        NativeCallWindow.show(native, title: title)
-                        return
-                    }
                     if let link = await app.answerCall(call), let url = URL(string: link) {
-                        let legacy = app.provider?.legacy
-                        CallWindow.show(url, title: title, displayName: app.account?.username, chat: legacy,
-                                        teamsRoom: legacy?.isTeams() == true ? call.rid : nil, teamsJoin: true)
+                        CallWindow.showAnswered(url, title: title, app: app)
                     }
                 }
             } else {

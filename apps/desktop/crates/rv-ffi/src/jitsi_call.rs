@@ -7,6 +7,7 @@
 use crate::native_voice::{VoiceFrame, VoiceMember, VoiceSource, frame, sources};
 use crate::{RvError, on_tokio};
 use rv_core::session::Session;
+use rv_core::teams_call::WindowCall;
 use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, ScreenQuality, VideoSource, VoiceController, thumbnail};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -14,32 +15,12 @@ use std::sync::{Arc, Mutex};
 #[derive(uniffi::Object)]
 pub struct JitsiCallSession {
     voice: VoiceController,
+    teams: Option<WindowCall>,
     /// The account of a call whose provider sends only ids (a Slack huddle), which names them.
     naming: Option<Arc<Session>>,
     /// A Mattermost call's id, whose people are named by its session ids.
     plugin_call: Option<String>,
     asked: Mutex<HashSet<String>>,
-}
-
-/// Places a native Teams call in this chat, or joins the one running there
-/// (`join`, or any call of a channel or a meeting); None when it cannot be
-/// carried natively.
-pub(crate) async fn start_teams(
-    session: Arc<Session>,
-    rid: String,
-    title: String,
-    join: bool,
-) -> Option<Arc<JitsiCallSession>> {
-    if !rv_core::voice::available() || !session.teams_call_possible(&rid) {
-        return None;
-    }
-    on_tokio(async move {
-        let voice = VoiceController::new();
-        let target = if join { rv_core::teams_call::Target::Join(rid) } else { rv_core::teams_call::Target::Room(rid) };
-        session.place_teams_call(&voice, target, &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
-    })
-    .await
 }
 
 /// Joins a Mattermost channel's call (the Calls plugin), starting it when none
@@ -57,24 +38,10 @@ pub(crate) async fn start_plugin_call(
         let voice = VoiceController::new();
         voice.connect_mattermost(&title, &call).await.ok()?;
         Some(Arc::new(JitsiCallSession {
-            voice,
             naming: Some(session),
             plugin_call: Some(call_id),
-            asked: Mutex::default(),
+            ..JitsiCallSession::new(voice)
         }))
-    })
-    .await
-}
-
-/// Answers the Teams call ringing in `rid` natively; None when it cannot be.
-pub(crate) async fn answer_teams(session: Arc<Session>, rid: String, title: String) -> Option<Arc<JitsiCallSession>> {
-    if !rv_core::voice::available() || !session.teams_call_answerable(&rid) {
-        return None;
-    }
-    on_tokio(async move {
-        let voice = VoiceController::new();
-        session.place_teams_call(&voice, rv_core::teams_call::Target::Incoming(rid), &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
     })
     .await
 }
@@ -92,7 +59,7 @@ pub(crate) async fn start_huddle(
         let call = session.join_huddle(&call_url).await.ok()?;
         let voice = VoiceController::new();
         voice.connect_chime(&title, &call).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: Some(session), plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession { naming: Some(session), ..JitsiCallSession::new(voice) }))
     })
     .await
 }
@@ -147,13 +114,39 @@ pub async fn start_jitsi_call(
         let call = rv_core::voice::discover_jitsi(&meeting_url, &display_name).await?;
         let voice = VoiceController::new();
         voice.connect_jitsi(&title, &call).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
 }
 
 #[uniffi::export]
 impl JitsiCallSession {
+    pub fn is_teams(&self) -> bool {
+        self.teams.is_some()
+    }
+
+    pub fn teams_outgoing(&self) -> bool {
+        self.teams.as_ref().is_some_and(WindowCall::outgoing)
+    }
+
+    pub fn teams_room(&self) -> Option<String> {
+        self.teams.as_ref()?.chat().map(|(_, room)| room)
+    }
+
+    pub fn teams_retry_label(&self) -> Option<String> {
+        Some(self.teams.as_ref()?.retry()?.retry_label().to_owned())
+    }
+
+    pub fn retry_teams(&self, title: String) -> Option<Arc<Self>> {
+        self.voice.snapshot().ended?;
+        Some(Self::teams(self.teams.as_ref()?.retry()?, title))
+    }
+
+    pub async fn teams_link(&self) -> Option<String> {
+        let call = self.teams.clone()?;
+        on_tokio(async move { call.link().await }).await
+    }
+
     pub fn dismiss_share_notice(&self) {
         self.voice.dismiss_share_notice();
     }
@@ -269,6 +262,18 @@ impl JitsiCallSession {
 }
 
 impl JitsiCallSession {
+    fn new(voice: VoiceController) -> Self {
+        Self { voice, teams: None, naming: None, plugin_call: None, asked: Mutex::default() }
+    }
+
+    pub(crate) fn teams(call: WindowCall, title: String) -> Arc<Self> {
+        let voice = VoiceController::new();
+        let attempt = voice.attempt();
+        let session = Arc::new(Self { teams: Some(call.clone()), ..Self::new(voice.clone()) });
+        crate::runtime().spawn(async move { call.place(&voice, attempt, &title).await });
+        session
+    }
+
     /// Who this id is, once known; the first time an unknown one is seen, reads it.
     fn named(&self, identity: &str) -> Option<String> {
         let session = self.naming.as_ref()?;
@@ -302,7 +307,67 @@ pub(crate) async fn carry_whatsapp(
     on_tokio(async move {
         let voice = VoiceController::new();
         session.carry_call(&voice, target, &title).await.ok()?;
-        Some(Arc::new(JitsiCallSession { voice, naming: None, plugin_call: None, asked: Mutex::default() }))
+        Some(Arc::new(JitsiCallSession::new(voice)))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::session::SessionInfo;
+    use rv_core::teams_call::Target;
+    use std::{path::Path, time::Duration};
+
+    fn offline() -> Arc<Session> {
+        let info = SessionInfo {
+            base_url: "http://127.0.0.1:0".into(),
+            user_id: "me".into(),
+            username: "me".into(),
+            auth_token: String::new(),
+            native: None,
+            mattermost: None,
+            slack: None,
+            teams: None,
+        };
+        Session::start_on(info, Path::new(":memory:"), None).unwrap()
+    }
+
+    #[tokio::test]
+    async fn early_failure_has_a_reason_and_retry_keeps_the_card_room() {
+        let session = offline();
+        let card = WindowCall::card(session.clone(), "meeting".into(), "card".into());
+        let first = JitsiCallSession::teams(card, "Room".into());
+        let mut changes = first.voice.changes();
+        if !first.state().ended {
+            tokio::time::timeout(Duration::from_secs(3), changes.recv()).await.unwrap().unwrap();
+        }
+        let failed = first.state();
+        assert!(failed.ended && !failed.connected);
+        assert!(failed.ended_reason.as_ref().is_some_and(|text| !text.is_empty()));
+        assert_eq!(first.teams_retry_label().as_deref(), Some("call.join_again"));
+        let next = first.retry_teams("Room".into()).unwrap();
+        assert!(!Arc::ptr_eq(&first, &next));
+        assert_eq!(next.teams_room().as_deref(), Some("meeting"));
+        assert!(!next.teams_outgoing());
+        assert_eq!(first.state().ended_reason, failed.ended_reason);
+        next.leave().await;
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn no_retry_during_placement_or_for_an_invitation_without_a_chat() {
+        let session = offline();
+        let mut call = JitsiCallSession::new(VoiceController::new());
+        assert_eq!(call.teams_retry_label(), None);
+        call.teams = Some(WindowCall::profile(session.clone(), "person".into()));
+        assert!(call.teams_outgoing());
+        assert_eq!(call.teams_retry_label().as_deref(), Some("call.again"));
+        assert!(call.retry_teams("Person".into()).is_none());
+        call.teams = Some(WindowCall::new(session.clone(), Target::Incoming("teams-ring:temporary".into())));
+        assert_eq!(call.teams_retry_label(), None);
+        assert_eq!(call.teams_room(), None);
+        assert_eq!(call.teams_link().await, None);
+        session.shutdown();
+    }
 }

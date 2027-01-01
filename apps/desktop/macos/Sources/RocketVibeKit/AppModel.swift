@@ -534,12 +534,9 @@ public final class AppModel {
             return nil
         }
         guard let chat, !call.declineOnly else { return nil }
-        if chat.isTeams(), chat.teamsCallAnswerable(rid: call.rid) {
-            let title = L("call.window_title", ["room": call.caller])
-            if let native = await chat.answerTeamsCall(rid: call.rid, title: title) {
-                onNativeCall?(native, title)
-                return nil
-            }
+        if chat.isTeams() {
+            answerTeams(chat, rid: call.rid, caller: call.caller)
+            return nil
         }
         chat.dismissCall()
         return try? await chat.joinCall(callId: call.id)
@@ -706,8 +703,19 @@ public final class AppModel {
             return nil
         }
         guard let chat else { return nil }
+        if chat.isTeams() {
+            guard !call.declineOnly else { return nil }
+            answerTeams(chat, rid: call.rid, caller: callerName(call))
+            return nil
+        }
         chat.dismissCall()
         return try? await chat.joinCall(callId: call.callId)
+    }
+
+    private func answerTeams(_ chat: Chat, rid: String, caller: String) {
+        let title = L("call.window_title", ["room": caller])
+        if chat.incomingCall()?.rid == rid { chat.dismissCall() }
+        onNativeCall?(chat.answerTeamsCall(rid: rid, title: title), title)
     }
 
     /// Who calls: the server's name for them, else the direct room's.

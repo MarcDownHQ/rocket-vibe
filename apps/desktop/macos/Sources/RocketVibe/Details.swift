@@ -271,16 +271,8 @@ struct ProfileView: View {
         guard let provider = app.provider else { return }
         let expected = app.sessionId
         if let chat = provider.legacy, chat.isTeams() {
-            let rid = try? await chat.openDm(username: p.username)
-            var link: String? = nil
-            if let rid { link = try? await chat.startCall(rid: rid) }
-            guard expected == app.sessionId, !Task.isCancelled else { return }
-            if let rid, let link, let url = URL(string: link) {
-                CallWindow.show(url, title: L("call.window_title", ["room": p.username]), chat: chat,
-                                teamsRoom: rid, room: rid, app: app)
-            } else {
-                app.notice = L("call.failed")
-            }
+            let title = L("call.window_title", ["room": p.name ?? p.username])
+            NativeCallWindow.show(chat.callTeamsPerson(username: p.username, title: title), title: title, app: app)
             return
         }
         let link = try? await provider.startPersonCall(username:p.username,userId:p.id)
