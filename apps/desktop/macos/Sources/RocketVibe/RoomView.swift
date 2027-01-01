@@ -169,6 +169,12 @@ struct RoomView: View {
             }
             return
         }
+        if let chat = model.provider.legacy, chat.isTeams() {
+            guard model.supportsCalls else { return }
+            let title = L("call.window_title", ["room": model.room.name])
+            NativeCallWindow.show(chat.startTeamsCall(rid: model.room.rid, title: title), title: title, app: app)
+            return
+        }
         Task {
             let expected = app.sessionId
             let link = try? await model.startCall()
@@ -176,8 +182,7 @@ struct RoomView: View {
             if let link, let url = URL(string: link) {
                 CallWindow.show(url, title: L("call.window_title", ["room": model.room.name]),
                                 slackCookie: model.provider.legacy?.huddleCookie(), displayName: app.account?.username,
-                                chat: model.provider.legacy, teamsRoom: model.provider.legacy?.isTeams() == true ? model.room.rid : nil,
-                                room: model.room.rid, app: app)
+                                chat: model.provider.legacy, room: model.room.rid, app: app)
             } else {
                 app.notice = L("call.failed")
             }
@@ -1632,8 +1637,15 @@ struct CallCard: View {
             Image(systemName: "video.fill").foregroundStyle(Vibe.mint)
             Text(L("message.call")).font(.vibe(13.5, .bold))
             Button(L("message.join")) {
+                guard let model else { return }
+                if let chat = model.provider.legacy, chat.isTeams() {
+                    guard model.supportsCalls else { return }
+                    let title = L("call.window_title", ["room": model.room.name])
+                    let native = chat.joinTeamsCall(rid: model.room.rid, callId: callId, title: title)
+                    NativeCallWindow.show(native, title: title, app: app)
+                    return
+                }
                 Task {
-                    guard let model else { return }
                     let expected = app.sessionId
                     let link = try? await model.joinCall(callId:callId)
                     guard !Task.isCancelled, expected == app.sessionId, model.membershipIsCurrent else { return }
@@ -1641,7 +1653,6 @@ struct CallCard: View {
                         let legacy = model.provider.legacy
                         CallWindow.show(url, title: L("message.call"), slackCookie: legacy?.huddleCookie(),
                                         displayName: app.account?.username, chat: legacy,
-                                        teamsRoom: legacy?.isTeams() == true ? model.room.rid : nil, teamsJoin: true,
                                         room: model.room.rid, app: app)
                     } else {
                         app.notice = L("call.failed")
