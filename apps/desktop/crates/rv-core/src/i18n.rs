@@ -2362,6 +2362,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.ringing", "Sonnerie…", "Ringing…"),
     ("call.forwarded", "Appel transféré", "Call forwarded"),
     ("call.voicemail", "Messagerie vocale", "Voicemail"),
+    ("call.take_over", "Prendre la main ?", "Take over presenting?"),
+    (
+        "call.replace_screen",
+        "Votre partage arrêtera celui de l’autre personne.",
+        "Sharing your screen will stop the other person’s presentation.",
+    ),
+    ("call.share_instead", "Partager à sa place", "Share instead"),
     ("call.waiting", "En attente des autres participants", "Waiting for others to join"),
     ("call.you", "Vous", "You"),
     ("call.mute", "Couper le micro", "Mute"),

@@ -465,6 +465,15 @@ struct Shared {
     listening: Listening,
 }
 
+impl Shared {
+    fn screen_presenter(&self) -> Option<&str> {
+        if !self.external_call || self.snapshot.sharing {
+            return None;
+        }
+        self.snapshot.participants.iter().find(|p| !p.local && p.screen).map(|p| p.identity.as_str())
+    }
+}
+
 /// How this side hears the call and is heard: each person's volume (and a
 /// mute for this side only), the microphone's and the speakers' volumes, the
 /// noise remover. 1.0 is as sent.
@@ -804,6 +813,10 @@ impl VoiceController {
 
     pub fn snapshot(&self) -> Snapshot {
         self.inner.shared.lock().unwrap().snapshot.clone()
+    }
+
+    pub fn screen_presenter(&self) -> Option<String> {
+        self.inner.shared.lock().unwrap().screen_presenter().map(str::to_owned)
     }
 
     pub fn is_external_call(&self) -> bool {
@@ -1201,8 +1214,21 @@ impl VoiceController {
     /// room's one share must be claimed from the server first:
     /// `NativeSession::share_screen` does both.
     pub async fn start_screen_share(&self, source: Option<String>, quality: Option<ScreenQuality>) {
+        self.start_screen_share_replacing(source, quality, None).await;
+    }
+
+    pub async fn start_screen_share_replacing(
+        &self,
+        source: Option<String>,
+        quality: Option<ScreenQuality>,
+        presenter: Option<String>,
+    ) {
         let asked = self.inner.update(|s| {
-            if s.snapshot.room.is_none() || s.snapshot.sharing {
+            if s.snapshot.room.is_none() || s.snapshot.sharing || s.screen_presenter() != presenter.as_deref() {
+                return None;
+            }
+            let first_share = s.snapshot.state == ConnectionState::Connecting && presenter.is_none();
+            if s.external_call && s.snapshot.state != ConnectionState::Connected && !first_share {
                 return None;
             }
             s.snapshot.sharing = true;
@@ -1706,6 +1732,27 @@ mod tests {
             screen: false,
             name: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_first_share_can_start_while_connecting_but_a_takeover_must_wait() {
+        let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
+        voice.inner.update(|s| {
+            s.external_call = true;
+            s.snapshot.room = Some("call".into());
+            s.snapshot.state = ConnectionState::Connecting;
+            s.snapshot.participants.push(Participant { screen: true, ..person("bob", false) });
+        });
+        let presenter = voice.screen_presenter();
+        assert_eq!(presenter.as_deref(), Some("bob"));
+        voice.start_screen_share(None, None).await;
+        assert!(!voice.snapshot().sharing);
+        voice.start_screen_share_replacing(None, None, presenter).await;
+        assert!(!voice.snapshot().sharing);
+
+        voice.inner.update(|s| s.snapshot.participants.clear());
+        voice.start_screen_share(None, None).await;
+        assert_eq!(voice.snapshot().share(), Share::Starting);
     }
 
     #[test]

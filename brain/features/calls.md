@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+If someone is already presenting, choose **Share instead** to replace their screen. On desktop the question follows the app's share picker. On mobile it comes before the system capture prompt. Cancel or dismiss the question to leave the presentation alone. If the presenter changes before you confirm, choose Share again. Stop sharing still works in one step (DEC-20270101-36111a).
+
 For moving content, select 30 fps in the screen quality options. The default remains 15 fps. GPUI, GTK and SwiftUI can receive up to 30 fps from another Teams presenter. In a meeting both mobile and desktop ask for up to 30 fps. A slower source or a lower limit from Teams still wins (DEC-20270101-47c473).
 
 In GPUI and GTK on Linux and Windows, start sharing and wait for Teams to accept. Then choose whether to include sound. A Windows window share captures the selected app. A whole display or a Linux share captures all other apps, including ones you cannot see. The call and the client's own sounds are excluded. Mute or deafen pauses shared sound too. Unmute with deafen off to resume, or stop sharing sound to keep the picture alone. Each new share starts silent (DEC-20270101-804667).

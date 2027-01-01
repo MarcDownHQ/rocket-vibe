@@ -3,6 +3,7 @@ import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Linking,
   PermissionsAndroid,
   Platform,
@@ -21,7 +22,8 @@ import { teamsCallEnd, teamsRequestFailure, teamsRetryTarget } from '../../lib/t
 import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
 import { callShare } from '../../lib/callShare.ts';
-import { onStage } from '../../lib/callStage.ts';
+import { canStartShare, onStage, screenPresenter } from '../../lib/callStage.ts';
+import { dismissible } from '../../ui/alerts.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
 import type { RestClient } from '../../lib/rest.ts';
@@ -834,6 +836,26 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
     deafened: p.deafened === true, local: false, camera: p.camera === true, screen: p.screen === true, mutedHere: false,
   }));
   const sends = callSends(snapshot);
+  const toggleShare = () => {
+    const voice = VoiceNative;
+    if (!voice) return;
+    if (snapshot.sharing) {
+      void voice.stopScreenShare();
+      return;
+    }
+    const teams = client.kind === 'teams';
+    const presenter = teams ? screenPresenter(snapshot) : undefined;
+    const start = () => {
+      if (teams && !canStartShare(voice.snapshot(), snapshot.room, presenter)) return;
+      callShare.press();
+      void voice.startScreenShare();
+    };
+    if (presenter === undefined) return start();
+    Alert.alert(t('call.takeOver'), t('call.replaceScreen'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('call.shareInstead'), onPress: start },
+    ], dismissible());
+  };
   const sharing = onStage(snapshot.participants);
   const sharer = cards.find((card) => card.uid === sharing?.identity);
   const layout = arrangeTiles(cards.length, area.width, area.height);
@@ -883,7 +905,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
         )}
         {sends.screen && (
           <ControlButton c={c} label={snapshot.sharing ? t('voice.stopScreen') : t('voice.shareScreen')} icon="video-display" active={snapshot.sharing === true}
-            onPress={() => { if (snapshot.sharing) void VoiceNative?.stopScreenShare(); else { callShare.press(); void VoiceNative?.startScreenShare(); } }} />
+            onPress={toggleShare} />
         )}
         <ControlButton c={c} label={t('voice.leave')} icon="call-stop" danger onPress={onClose} />
       </View>

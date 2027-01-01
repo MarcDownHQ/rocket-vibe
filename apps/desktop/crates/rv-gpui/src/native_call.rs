@@ -351,9 +351,26 @@ impl CallView {
             }
             Control::Screen => {
                 let voice = self.voice.clone();
-                let share = move |source: Option<String>, quality: ScreenQuality, _: &mut Window, _: &mut App| {
+                let share = move |source: Option<String>, quality: ScreenQuality, window: &mut Window, cx: &mut App| {
                     let voice = voice.clone();
-                    ui::fire(async move { voice.start_screen_share(source, Some(quality)).await });
+                    let Some(presenter) = voice.screen_presenter() else {
+                        ui::fire(async move { voice.start_screen_share(source, Some(quality)).await });
+                        return;
+                    };
+                    ui::confirm(
+                        t("call.take_over"),
+                        t("call.replace_screen"),
+                        t("call.share_instead"),
+                        false,
+                        move |_, _| {
+                            let (voice, source, presenter) = (voice.clone(), source.clone(), presenter.clone());
+                            ui::fire(async move {
+                                voice.start_screen_share_replacing(source, Some(quality), Some(presenter)).await
+                            });
+                        },
+                        window,
+                        cx,
+                    );
                 };
                 self.picker = Some(voice_menu::share_picker(&self.voice, share, window, cx));
             }

@@ -1200,7 +1200,10 @@ async fn the_other_sides_share_ends_this_sides() {
     call.answers_offer(&placed, 2, SHARING).await;
     call.stays_off().await;
     // Taken over in turn: Bob's screen, still there for now, does not end this side's.
-    call.shares("window:7").await;
+    call.voice.screens().await.unwrap();
+    let presenter = call.voice.screen_presenter();
+    assert_eq!(presenter.as_deref(), Some(BOB));
+    call.voice.start_screen_share_replacing(Some("window:7".into()), None, presenter).await;
     call.asked("/placed/offer", 3).await;
     call.offered(&placed, SHARING, "again");
     assert!(says_sharing(&call.asked("/placed/again", 1).await));
@@ -1264,6 +1267,22 @@ async fn a_share_teams_refuses_for_good_says_so_at_once() {
 fn screens(snapshot: &Snapshot) -> Vec<&str> {
     let shown = snapshot.participants.iter().filter(|p| !p.local && p.screen);
     shown.map(|p| p.name.as_deref().unwrap_or(&p.identity)).collect()
+}
+
+#[tokio::test]
+async fn replacing_a_presenter_requires_consent_for_that_person() {
+    let (call, placed) = Call::unlisted(service).await;
+    assert_eq!(call.voice.screen_presenter(), None);
+    call.offered(&placed, SHARING, "theirs");
+    call.until(|s| screens(s) == ["Bob"]).await;
+    assert_eq!(call.voice.screen_presenter().as_deref(), Some(BOB));
+
+    call.shares("window:7").await;
+    assert!(!call.voice.snapshot().sharing);
+    call.voice.start_screen_share_replacing(Some("window:7".into()), None, Some(CARL.into())).await;
+    assert!(!call.voice.snapshot().sharing);
+    assert_eq!(screens(&call.voice.snapshot()), ["Bob"]);
+    assert!(!call.voice.snapshot().local().unwrap().screen);
 }
 
 #[tokio::test]
