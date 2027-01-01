@@ -122,6 +122,20 @@ async fn response_bytes(request: reqwest::RequestBuilder) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+const GOOGLE_BATCH: &str = "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute?rpcids=MkEWBc";
+
+fn google_form(input: &str, target: &str) -> String {
+    let args = json!([[input, "auto", target, true], [null]]);
+    let batch = json!([[["MkEWBc", args.to_string(), null, "generic"]]]);
+    url::form_urlencoded::Serializer::new(String::new()).append_pair("f.req", &batch.to_string()).finish()
+}
+
+fn google_reply(bytes: &[u8]) -> Option<Value> {
+    let frames: Value = serde_json::from_slice(bytes.strip_prefix(b")]}'")?).ok()?;
+    let frame = frames.as_array()?.iter().find(|row| row[0] == "wrb.fr" && row[1] == "MkEWBc")?;
+    serde_json::from_str(frame[2].as_str()?).ok()
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CustomAction {
     pub prompt: bool,
@@ -231,11 +245,9 @@ impl Settings {
         let target = &self.target;
         let request = match self.provider.as_str() {
             "experimental" if allow_experimental => client
-                .post(format!(
-                    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={target}&dt=t&dj=1"
-                ))
+                .post(GOOGLE_BATCH)
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body(url::form_urlencoded::Serializer::new(String::new()).append_pair("q", &q).finish()),
+                .body(google_form(&q, target)),
             "google" => client
                 .post("https://translation.googleapis.com/language/translate/v2")
                 .header("X-Goog-Api-Key", &self.key)
@@ -256,7 +268,12 @@ impl Settings {
             }
             _ => return None,
         };
-        let body = serde_json::from_slice(&response_bytes(request).await?).ok()?;
+        let bytes = response_bytes(request).await?;
+        let body = if self.provider == "experimental" {
+            google_reply(&bytes)?
+        } else {
+            serde_json::from_slice(&bytes).ok()?
+        };
         self.parse(&body, &tokens)
     }
     fn parse(&self, body: &Value, tokens: &[String]) -> Option<Translation> {
@@ -265,11 +282,15 @@ impl Settings {
         let (source, translated) = match self.provider.as_str() {
             "experimental" => {
                 let mut text = String::new();
-                for sentence in body["sentences"].as_array()? {
-                    text.push_str(sentence["trans"].as_str()?);
+                let [group] = body[1][0].as_array()?.as_slice() else { return None };
+                for part in group[5].as_array()? {
+                    if part[2] == true {
+                        text.push(' ');
+                    }
+                    text.push_str(part[0].as_str()?);
                 }
                 joined = Value::String(text);
-                (&body["src"], &joined)
+                (&body[2], &joined)
             }
             "google" => {
                 let v = &body["data"]["translations"][0];
@@ -313,10 +334,11 @@ mod tests {
         let mut p = Settings { provider: "experimental".into(), target: "th".into(), ..Settings::default() };
         assert!(p.valid());
         assert!(p.translate("Hi", false).await.is_none());
-        let reply = json!({"src":"en","sentences":[{"trans":"สวัส"},{"trans":"ดี"}]});
+        let mut reply = json!([null, [[[null, null, null, null, null, [["สวัส"], ["ดี"]]]]], "en"]);
         let v = p.parse(&reply, &[]).unwrap();
         assert_eq!((v.text.as_str(), v.source.as_str()), ("สวัสดี", "en"));
-        assert!(p.parse(&json!({"sentences":[{"trans":"partial"},{}]}), &[]).is_none());
+        reply[1][0][0][5][1] = Value::Null;
+        assert!(p.parse(&reply, &[]).is_none());
         p.rules.insert("room".into(), "en".into());
         assert!(p.valid());
         assert!(p.translate("Hi", false).await.is_none());
