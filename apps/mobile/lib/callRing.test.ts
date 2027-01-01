@@ -181,3 +181,15 @@ test("Rocket.Chat signals a call from a room's new lastMessage and from the open
   assert.equal(provider.callSignal!({ collection: 'stream-notify-user', eventKey: 'me/rooms-changed', args: ['updated', { _id: 'dm', t: 'd', lastMessage: { ...message, t: undefined } }] }), null);
   provider.listener.close();
 });
+
+test('a call taken elsewhere before its invitation never opens a prompt', async () => {
+  const { ringer, advance } = bench();
+  const offer = { kind: 'ring' as const, rid: 'teams-ring:c', callId: 'teams-ring:c', callerId: '4:123', callerName: '123' };
+  await ringer.signal({ kind: 'rung-over', messageId: 'c-late' });
+  await advance(400);
+  await ringer.signal({ ...offer, messageId: 'c-late' });
+  assert.equal(ringer.ringing?.messageId, undefined);
+  await advance(600);
+  await ringer.signal({ ...offer, messageId: 'c-next' });
+  assert.equal(ringer.ringing?.messageId, 'c-next');
+});

@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import { callingUrl } from './client.ts';
-import { callSignal } from './index.ts';
+import { TeamsClient, callingUrl } from './client.ts';
+import { callSignal, createTeamsProvider } from './index.ts';
 import { routeOf } from './calls.ts';
 import type { WebSocketLike } from '@rocket-vibe/provider-api/ddp';
 
+import type { Session } from '@rocket-vibe/provider-api/session';
 import type { TeamsTokens } from './auth.ts';
-import { CALL_APP, CHAT_APP, DECLINE_BODY, TeamsTrouter, callPush, registration } from './trouter.ts';
+import { CALL_APP, CALL_COLLECTION, CHAT_APP, DECLINE_BODY, TeamsTrouter, callPush, registration } from './trouter.ts';
 
 const base64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64').replace(/=+$/, '');
 const push = (body: unknown) => ({ id: 1, method: 'POST', url: '/v4/f/abc/', body: JSON.stringify(body) });
@@ -107,4 +108,40 @@ test('a call waits for the socket to register again, then gives up', async () =>
   setTimeout(() => { route = 'https://r/'; }, 300);
   assert.equal(await routeOf({ route: () => route }), 'https://r/');
   assert.equal(await routeOf({ route: () => null }, 300), null);
+});
+
+test('roomless Teams calls keep their own answer and decline links, and a late ring leaves no offer', async t => {
+  const me = '8:orgid:me';
+  const session = { kind: 'teams', teamsTenantId: 'tenant', teamsRefresh: 'refresh', userId: me, baseUrl: 'https://teams.microsoft.com', username: 'Me' } as Session;
+  const provider = createTeamsProvider(session, { onTokenRejected: null }, () => 'id');
+  const declined: string[] = [];
+  t.mock.method(TeamsClient.prototype, 'declineCall', async (url: string) => { declined.push(url); });
+  const evt = (body: object) => ({ collection: CALL_COLLECTION, eventKey: '', args: [callPush(push(body))] });
+  const invite = (callId: string, id: string, displayName: string | null, isMultiParty: boolean) => evt({ evt: 107, gp: base64({
+    debugContent: { callId },
+    callNotification: { from: { id, displayName }, links: { attach: 'https://x/attach/' + callId, reject: 'https://x/reject/' + callId } },
+    conversationInvitation: { isMultiParty, conversationController: 'https://x/conv/' + callId },
+  }) });
+  provider.callSignal!(evt({ evt: 116, cp: gzipSync(JSON.stringify({ correlationId: 'late' })).toString('base64') }));
+  assert.equal(provider.callSignal!(invite('late', '4:+15550100', null, false)), null);
+  assert.equal(provider.calls!.answerable!('teams-ring:late'), false);
+  for (const [id, caller, name, group, shown] of [
+    ['phone', '4:+15550100', 'Front desk', false, 'Front desk (+15550100)'],
+    ['personal', '8:live:.cid.0a1b', null, false, null],
+    ['group', '8:orgid:caller', 'Ada', true, 'Ada'],
+  ] as const) {
+    const signal = provider.callSignal!(invite(id, caller, name, group));
+    assert.ok(signal?.kind === 'ring');
+    assert.equal(signal.messageId, id);
+    assert.equal(signal.rid, 'teams-ring:' + id);
+    await assert.rejects(provider.calls!.join(signal.callId, {}, () => true), /call_not_answerable/);
+    assert.equal(signal.callerName, shown);
+    assert.equal(signal.group, group);
+    assert.equal(signal.declineOnly, false);
+    assert.equal(provider.calls!.answerable!(signal.rid), true);
+    await provider.calls!.decline!(signal.callId);
+    assert.equal(provider.calls!.answerable!(signal.rid), false);
+    assert.equal(declined.at(-1), 'https://x/reject/' + id);
+  }
+  assert.equal(declined.length, 3);
 });

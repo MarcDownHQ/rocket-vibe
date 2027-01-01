@@ -3798,6 +3798,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn teams_rings_without_a_conversation_and_keeps_each_invitations_links() {
+        use base64::Engine;
+        let (session, _dir, _silent) = teams_session().await;
+        let unknown = crate::i18n::t("call.unknown_caller");
+        let group = format!("Ada · {}", crate::i18n::t("call.group_ring"));
+        for (id, caller, name, multi, shown) in [
+            ("phone", "4:+15550100", Some("Front desk"), false, "Front desk (+15550100)"),
+            ("personal", "8:live:.cid.0a1b", None, false, unknown),
+            ("group", "8:orgid:caller", Some("Ada"), true, &group),
+            ("no-attach", "4:123", None, false, "123"),
+        ] {
+            let attach = (id != "no-attach").then(|| format!("https://x/attach/{id}"));
+            let reject = format!("https://x/reject/{id}");
+            let gp = json!({
+                "callNotification": {
+                    "from": {"id": caller, "displayName": name},
+                    "links": {"attach": attach, "reject": reject}
+                },
+                "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": multi},
+                "debugContent": {"callId": id}
+            });
+            let body = json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())});
+            session.teams_call(&json!({"id": 1, "body": body.to_string()}));
+            let call = session.incoming_call().unwrap();
+            assert_eq!(call.message_id, id);
+            assert_eq!(call.rid, format!("teams-ring:{id}"));
+            assert_eq!(call.call_id, call.rid);
+            assert_eq!(call.caller_name.as_deref(), Some(shown));
+            assert_eq!(call.decline, Some(reject));
+            assert_eq!(call.decline_only, attach.is_none());
+            assert_eq!(session.teams_answerable.lock().unwrap().get(&call.rid).map(|a| a.2.attach.clone()), attach);
+            assert!(session.join_call(&call.rid).await.is_err());
+            let _ = session.decline_call(&call.rid).await;
+            assert!(session.incoming_call().is_none());
+            assert!(!session.teams_call_answerable(&call.rid));
+        }
+        session.shutdown();
+    }
+
+    #[tokio::test]
     async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
         use base64::Engine;
         use std::io::Write;
