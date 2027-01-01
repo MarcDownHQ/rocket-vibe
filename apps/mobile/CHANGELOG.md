@@ -12,6 +12,7 @@ release, and its notes are that version's section here.
 - Files you send in Teams chats and channels now include a thumbnail when available. If the preview fails, the file still sends.
 - Settings > Voice has "Copy call report". It copies what your last Teams calls did, step by step, to send when a call goes wrong. It holds no name, number, address or message.
 - While you share your screen in a call, a banner and the call notification say so, both with "Stop sharing". The banner says "Starting to share your screen…" until a picture is captured and, in a Teams call, Teams accepted it.
+- When someone shares their screen in a call, the call says it is waiting for the picture until the first one arrives. It used to show an empty dark area.
 
 ### Fixed
 

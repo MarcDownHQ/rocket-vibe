@@ -416,6 +416,7 @@ button.voice-on { color: #0B0913; background: #3ED67F; }
   font-weight: 700;
   font-size: 12px;
 }
+.voice-stage-waiting { color: #8F89AB; font-weight: 700; font-size: 14px; }
 button.voice-leave { color: #FF7A8A; }
 button.voice-control { min-width: 48px; min-height: 48px; background: #171529; }
 button.voice-control.voice-leave { background: #FF5F6D; color: #0B0913; }

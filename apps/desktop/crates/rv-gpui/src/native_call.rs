@@ -380,7 +380,7 @@ impl Render for CallView {
             .iter()
             .find(|o| o.screen && !o.local)
             .or_else(|| self.people.iter().find(|o| o.screen))
-            .map(video_identity);
+            .map(|o| (video_identity(o), o.screen_waiting()));
         let heading = div()
             .relative()
             .flex_none()
@@ -447,8 +447,8 @@ impl Render for CallView {
                             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                     ),
                 ),
-                (None, Some(identity)) => column
-                    .child(call_parts::stage(&self.voice, &identity, None, true, window, cx))
+                (None, Some((identity, waiting))) => column
+                    .child(call_parts::stage(&self.voice, &identity, None, waiting, true, window, cx))
                     .child(self.tiles().flex_none().h(px(140.))),
                 (None, None) => column.child(self.tiles().flex_1()),
             })

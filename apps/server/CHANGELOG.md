@@ -11,6 +11,10 @@ first release: everything before it is under that section.
 
 ## [Unreleased]
 
+### Added
+
+- Web client: when someone shares their screen in a voice room, the stage says it is waiting for the picture until the first one arrives. It used to show an empty dark area.
+
 ### Changed
 
 - Web client images open fitted to the window. Zoom with the controls, wheel or double-click and drag to pan.

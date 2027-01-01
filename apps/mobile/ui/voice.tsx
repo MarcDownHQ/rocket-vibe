@@ -410,13 +410,20 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
 }) {
   const t = useT();
   const [fullscreen, setFullscreen] = useState(false);
+  const [pictured, setPictured] = useState(false);
   if (VoiceVideoView === null) return null;
   return (
     <>
       <View style={styles.shareRow}>
         <Pressable style={[styles.stage, { backgroundColor: c.deepCard, borderColor: c.border }]} onPress={() => setFullscreen(true)}
           accessibilityRole="button" accessibilityLabel={t('voice.fullscreen')}>
-          <VoiceVideoView identity={sharer.uid} source="screen" fit="contain" style={StyleSheet.absoluteFill} />
+          <VoiceVideoView identity={sharer.uid} source="screen" fit="contain" style={StyleSheet.absoluteFill}
+            onPicture={event => setPictured(event.nativeEvent.shown)} />
+          {!pictured && !sharer.local && (
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.stageWaiting]} accessibilityLiveRegion="polite">
+              <Text style={[styles.stageWaitingText, { color: c.secondaryText }]}>{t('voice.screenWaiting', { name: sharer.name })}</Text>
+            </View>
+          )}
           <Text style={[styles.stageLabel, { color: c.text, backgroundColor: c.background }]} numberOfLines={1}>
             <InlineIcon name="video-display" /> {t('voice.screenOf', { name: sharer.name })}
           </Text>
@@ -641,6 +648,8 @@ const styles = StyleSheet.create({
   miniGlow: { borderRadius: 16, borderWidth: 2, zIndex: 1 },
   miniCamera: { width: 78, height: 58, borderRadius: 10, overflow: 'hidden' },
   miniName: { fontFamily: FONTS.bodyStrong, fontSize: 11, maxWidth: '100%' },
+  stageWaiting: { alignItems: 'center', justifyContent: 'center', padding: 24 },
+  stageWaitingText: { fontFamily: FONTS.bodyBold, fontSize: 14, textAlign: 'center' },
   stageLabel: { position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, fontFamily: FONTS.bodyBold, fontSize: 12, opacity: 0.85 },
   stageFull: { position: 'absolute', right: 10, top: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, fontSize: 16, opacity: 0.85 },
   fullscreen: { flex: 1, backgroundColor: '#000000' },

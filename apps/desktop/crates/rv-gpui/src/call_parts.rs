@@ -27,6 +27,8 @@ const LOOK: Duration = Duration::from_millis(20);
 pub struct Video {
     screen: Entity<Screen>,
     cover: bool,
+    /// Said until the first picture comes.
+    waiting: Option<String>,
     _feeding: Task<()>,
 }
 
@@ -65,13 +67,30 @@ impl Video {
                 cx.background_executor().timer(LOOK).await;
             }
         });
-        Video { screen, cover, _feeding: feeding }
+        Video { screen, cover, waiting: None, _feeding: feeding }
     }
 }
 
 impl Render for Video {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.screen.read(cx).picture(self.cover))
+        let screen = self.screen.read(cx);
+        let waiting = self.waiting.clone().filter(|_| !screen.has_picture());
+        div().relative().size_full().child(screen.picture(self.cover)).children(waiting.map(|waiting| {
+            div()
+                .id("waiting")
+                .role(Role::Status)
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(24.))
+                .text_center()
+                .text_size(fs(14.))
+                .font_weight(style::BOLD)
+                .text_color(rgb(style::MUTED))
+                .child(readable(waiting))
+        }))
     }
 }
 
@@ -377,15 +396,23 @@ pub fn person_tile(tile: Tile, window: &mut Window, cx: &mut App) -> Stateful<Di
         .child(tag)
 }
 
-/// The shared screen, large; `follows` whoever shares when it is alone on the display.
+/// The shared screen, large, saying it is `waiting` until its picture comes; `follows` whoever shares when it is alone on the display.
 pub fn stage(
     voice: &VoiceController,
     identity: &str,
     label: Option<String>,
+    waiting: Option<String>,
     follows: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    let screen = video(voice, identity, VideoSource::Screen, false, window, cx);
+    if screen.read(cx).waiting != waiting {
+        screen.update(cx, |screen, cx| {
+            screen.waiting = waiting;
+            cx.notify();
+        });
+    }
     let open = {
         let (voice, identity) = (voice.clone(), identity.to_owned());
         move |window: &mut Window, cx: &mut App| {
@@ -404,7 +431,7 @@ pub fn stage(
         .bg(rgb(STAGE))
         .border_2()
         .border_color(rgb(style::BORDER))
-        .child(video(voice, identity, VideoSource::Screen, false, window, cx))
+        .child(screen)
         .children(label.map(|label| {
             div()
                 .absolute()

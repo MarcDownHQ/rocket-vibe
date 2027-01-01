@@ -1954,6 +1954,19 @@ progress {
   height: 100%;
   object-fit: contain;
 }
+.voice-screen-stage > .voice-stage-waiting {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+.voice-screen-stage > .voice-stage-waiting[hidden] {
+  display: none;
+}
 .voice-screen-stage .voice-stage-label {
   position: absolute;
   bottom: 0;

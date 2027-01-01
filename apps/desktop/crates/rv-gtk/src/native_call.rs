@@ -21,7 +21,7 @@ use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reas
 
 use crate::chat::voice::{
     ShareLine, avatar_card, avatar_frame, card, controls, expand_video, following_view, name_tag, share_picker,
-    video_view,
+    video_view, waiting_for,
 };
 use crate::i18n::{t, tf};
 use crate::on_tokio;
@@ -383,6 +383,7 @@ fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &S
                 picture.set_hexpand(true);
                 let screen = gtk::Overlay::builder().hexpand(true).vexpand(true).build();
                 screen.set_child(Some(&picture));
+                screen.add_overlay(&waiting_for(&picture, sharer.screen_waiting().as_deref()));
                 expand_video(&screen, voice, &state.sharer.borrow(), VideoSource::Screen);
                 stage.append(&screen);
             }

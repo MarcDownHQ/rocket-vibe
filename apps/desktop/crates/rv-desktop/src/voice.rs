@@ -33,6 +33,13 @@ pub struct Occupant {
     pub muted_here: bool,
 }
 
+impl Occupant {
+    /// What their shared screen says until its first picture: nothing for this side's own.
+    pub fn screen_waiting(&self) -> Option<String> {
+        (!self.local).then(|| tf("voice_session.screen_waiting", &[("name", &self.name)]))
+    }
+}
+
 fn display(display_name: &str, username: &str) -> String {
     if display_name.is_empty() { username } else { display_name }.to_owned()
 }
@@ -496,6 +503,23 @@ mod tests {
             participants: people.iter().map(|(id, local)| person(id, *local)).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn someone_elses_screen_says_it_is_awaited_and_ones_own_does_not() {
+        let mut who = Occupant {
+            uid: "u".into(),
+            name: "Bob".into(),
+            muted: false,
+            deafened: false,
+            local: false,
+            camera: false,
+            screen: true,
+            muted_here: false,
+        };
+        assert!(who.screen_waiting().unwrap().contains("Bob"));
+        who.local = true;
+        assert_eq!(who.screen_waiting(), None);
     }
 
     #[test]

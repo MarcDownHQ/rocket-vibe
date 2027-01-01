@@ -3,6 +3,7 @@ package com.rocketvibe.voice
 import android.content.Context
 import android.view.ViewGroup
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import io.livekit.android.renderer.TextureViewRenderer
 import livekit.org.webrtc.RendererCommon
@@ -22,6 +23,9 @@ class VoiceVideoView(context: Context, appContext: AppContext) : ExpoView(contex
   private val renderer = TextureViewRenderer(context)
   private var initialized = false
   private var track: VideoFeed? = null
+  /** Whether a picture shows, told at each change. */
+  private val onPicture by EventDispatcher<Map<String, Boolean>>()
+  @Volatile private var pictured = false
   var identity: String = ""
     set(value) { field = value; bind() }
   var source: String = "camera"
@@ -35,13 +39,17 @@ class VoiceVideoView(context: Context, appContext: AppContext) : ExpoView(contex
   private val listener: () -> Unit = { post { bind() } }
   @Volatile private var frameWidth = 0
   @Volatile private var frameHeight = 0
-  /** Only watches the frames' size, on the render thread. */
+  /** Only watches the frames' size and the first one, on the render thread. */
   private val sizer = VideoSink { frame ->
     val (width, height) = frame.rotatedWidth to frame.rotatedHeight
     if (width != frameWidth || height != frameHeight) {
       frameWidth = width
       frameHeight = height
       post { place() }
+    }
+    if (!pictured) {
+      pictured = true
+      post { if (pictured) onPicture(mapOf("shown" to true)) }
     }
   }
 
@@ -83,9 +91,15 @@ class VoiceVideoView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   private fun unbind() {
-    track?.removeSink(renderer)
-    track?.removeSink(sizer)
+    val bound = track ?: return
+    bound.removeSink(renderer)
+    bound.removeSink(sizer)
     track = null
+    renderer.clearImage()
+    if (pictured) {
+      pictured = false
+      onPicture(mapOf("shown" to false))
+    }
   }
 
   private fun bind() {

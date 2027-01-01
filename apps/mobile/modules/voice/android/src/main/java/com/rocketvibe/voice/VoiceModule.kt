@@ -188,6 +188,7 @@ class VoiceModule : Module() {
     }
     AsyncFunction("stopScreenShare") { VoiceEngine.stopScreenShare() }.runOnQueue(Queues.MAIN)
     View(VoiceVideoView::class) {
+      Events("onPicture")
       Prop("identity") { view: VoiceVideoView, identity: String -> view.identity = identity }
       Prop("source") { view: VoiceVideoView, source: String -> view.source = source }
       Prop("fit") { view: VoiceVideoView, fit: String -> view.fit = fit }

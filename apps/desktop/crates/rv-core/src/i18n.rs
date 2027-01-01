@@ -974,6 +974,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("voice_session.share_screen", "Partager l’écran", "Share the screen"),
     ("voice_session.stop_screen", "Arrêter le partage", "Stop sharing"),
     ("voice_session.screen_of", "Écran de {name}", "{name}'s screen"),
+    (
+        "voice_session.screen_waiting",
+        "{name} partage son écran, en attente de l’image…",
+        "{name} is sharing, waiting for the picture…",
+    ),
     ("voice_session.camera_unavailable", "Aucune caméra disponible.", "No camera available."),
     ("voice_session.screen_unavailable", "Impossible de partager l’écran.", "Couldn't share the screen."),
     ("voice_session.screen_unchosen", "Choisissez ce que vous voulez partager.", "Choose what to share."),
