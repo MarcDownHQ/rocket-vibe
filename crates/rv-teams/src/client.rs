@@ -26,12 +26,12 @@ pub struct Answer {
 }
 
 pub fn http() -> reqwest::Client {
+    http_builder().build().expect("Teams HTTP client")
+}
+
+pub(crate) fn http_builder() -> reqwest::ClientBuilder {
     rv_provider::tls::ensure_provider();
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("Teams HTTP client")
+    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30))
 }
 
 /// For a file's bytes, however long they take: only a silence ends them.

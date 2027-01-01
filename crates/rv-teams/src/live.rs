@@ -15,14 +15,14 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
-use tokio_tungstenite::MaybeTlsStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+mod transport;
 
 use super::auth::Tokens;
 use super::frames::{self, Frame};
-use rv_provider::socket::State;
-use rv_provider::socket::{LiveEvent, Sink, Stream};
+use rv_provider::socket::{LiveEvent, State};
+use transport::{Sink, Stream};
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and
@@ -465,7 +465,7 @@ impl Actor {
         let client_info = self.role.client_info();
         let mut allocate = base.join("/v4/a").map_err(|_| FAILED)?;
         allocate.query_pairs_mut().append_pair("epid", &epid).append_pair("tc", &client_info);
-        let http = super::client::http();
+        let http = super::client::http_builder().http1_only().build().map_err(|_| FAILED)?;
         let allocated = http
             .post(allocate)
             .header("X-Skypetoken", skype)
@@ -526,23 +526,10 @@ impl Actor {
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
             .ok_or(FAILED)?;
         let mut socket_url = socketio.join(&format!("socket.io/1/websocket/{sid}")).map_err(|_| FAILED)?;
-        let secure = if socket_url.scheme() == "https" { "wss" } else { "ws" };
-        socket_url.set_scheme(secure).map_err(|_| FAILED)?;
         socket_url.query_pairs_mut().extend_pairs(&query);
-        let mut request = socket_url.as_str().into_client_request().map_err(|_| FAILED)?;
-        request.headers_mut().insert("X-Skypetoken", skype.parse().map_err(|_| FAILED)?);
-        let (socket, _) = tokio::time::timeout(HANDSHAKE, tokio_tungstenite::connect_async(request))
+        let (socket, peer) = tokio::time::timeout(HANDSHAKE, transport::connect(http, socket_url, skype))
             .await
-            .map_err(|_| FAILED)?
-            .map_err(|e| match e {
-                WsError::Http(answer) if [401, 403].contains(&answer.status().as_u16()) => Failed::Refused,
-                _ => FAILED,
-            })?;
-        let peer = match socket.get_ref() {
-            MaybeTlsStream::Plain(tcp) => tcp.peer_addr().ok(),
-            MaybeTlsStream::Rustls(tls) => tls.get_ref().0.peer_addr().ok(),
-            _ => None,
-        };
+            .map_err(|_| FAILED)??;
         let (mut sink, mut stream) = socket.split();
         let connected = tokio::time::timeout(HANDSHAKE, async {
             while let Some(Ok(WsMessage::Text(text))) = stream.next().await {
