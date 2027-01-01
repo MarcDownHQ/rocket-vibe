@@ -1734,6 +1734,27 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_first_share_can_start_while_connecting_but_a_takeover_must_wait() {
+        let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
+        voice.inner.update(|s| {
+            s.external_call = true;
+            s.snapshot.room = Some("call".into());
+            s.snapshot.state = ConnectionState::Connecting;
+            s.snapshot.participants.push(Participant { screen: true, ..person("bob", false) });
+        });
+        let presenter = voice.screen_presenter();
+        assert_eq!(presenter.as_deref(), Some("bob"));
+        voice.start_screen_share(None, None).await;
+        assert!(!voice.snapshot().sharing);
+        voice.start_screen_share_replacing(None, None, presenter).await;
+        assert!(!voice.snapshot().sharing);
+
+        voice.inner.update(|s| s.snapshot.participants.clear());
+        voice.start_screen_share(None, None).await;
+        assert_eq!(voice.snapshot().share(), Share::Starting);
+    }
+
     #[test]
     fn the_hold_music_plays_alone_once_connected_and_stops_for_company() {
         let mut s = Snapshot {
