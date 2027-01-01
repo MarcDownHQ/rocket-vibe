@@ -226,7 +226,7 @@ pub(crate) fn waiting_for(picture: &gtk::Picture, said: Option<&str>) -> gtk::La
     label
 }
 
-fn fullscreen_video(
+fn video_window(
     root: Option<gtk::Window>,
     voice: &VoiceController,
     identity: Rc<RefCell<String>>,
@@ -295,18 +295,11 @@ fn fullscreen_video(
     window
 }
 
-pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
-    let full = gtk::Button::builder()
-        .icon_name("view-fullscreen-symbolic")
-        .tooltip_text(t("voice_session.fullscreen"))
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Start)
-        .css_classes(["osd", "circular", "voice-stage-full"])
-        .build();
+fn bind_viewer(button: &gtk::Button, voice: &VoiceController, identity: &str, source: VideoSource) {
     let (voice, identity) = (voice.clone(), identity.to_owned());
-    full.connect_clicked(move |button| {
+    button.connect_clicked(move |button| {
         let Some(root) = button.root().and_downcast::<gtk::Window>() else { return };
-        let window = fullscreen_video(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source);
+        let window = video_window(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source);
         let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
         glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
             let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
@@ -317,6 +310,17 @@ pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identit
             glib::ControlFlow::Continue
         });
     });
+}
+
+pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
+    let full = gtk::Button::builder()
+        .icon_name("view-fullscreen-symbolic")
+        .tooltip_text(t("voice_session.fullscreen"))
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .css_classes(["osd", "circular", "voice-stage-full"])
+        .build();
+    bind_viewer(&full, voice, identity, source);
     tile.add_overlay(&full);
     let twice = gtk::GestureClick::new();
     twice.connect_pressed(move |_, presses, _, _| {
@@ -1580,7 +1584,7 @@ impl ChatPage {
         if self.voice.stage_uid.borrow().is_empty() || self.voice.fullscreen.borrow().is_some() {
             return;
         }
-        let window = fullscreen_video(
+        let window = video_window(
             self.split.root().and_downcast::<gtk::Window>(),
             session.voice(),
             self.voice.stage_uid.clone(),

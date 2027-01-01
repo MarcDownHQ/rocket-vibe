@@ -59,20 +59,7 @@ pub fn open(
     };
     let (voice, identity) = (voice.clone(), identity.to_owned());
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        cx.new(|cx| {
-            let focus = cx.focus_handle();
-            focus.focus(window, cx);
-            cx.spawn_in(window, async move |this: WeakEntity<Full>, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(250)).await;
-                    if this.update_in(cx, |this, window, cx| this.look(follows, window, cx)).is_err() {
-                        return;
-                    }
-                }
-            })
-            .detach();
-            Full { voice, identity, source, focus, zoom: 1., pan: Point::default(), drag: None, frame: None }
-        })
+        video_view(voice, identity, source, follows, window, cx)
     });
     cx.spawn(async move |cx| {
         if let Ok((handle, _)) = opened.await {
@@ -80,6 +67,30 @@ pub fn open(
         }
     })
     .detach();
+}
+
+fn video_view(
+    voice: VoiceController,
+    identity: String,
+    source: VideoSource,
+    follows: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<Full> {
+    cx.new(|cx| {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        cx.spawn_in(window, async move |this: WeakEntity<Full>, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                if this.update_in(cx, |this, window, cx| this.look(follows, window, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        Full { voice, identity, source, focus, zoom: 1., pan: Point::default(), drag: None, frame: None }
+    })
 }
 
 /// Closes the picture shown full screen, if there is one.
