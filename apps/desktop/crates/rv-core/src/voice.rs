@@ -805,6 +805,11 @@ impl VoiceController {
     pub fn snapshot(&self) -> Snapshot {
         self.inner.shared.lock().unwrap().snapshot.clone()
     }
+
+    pub fn is_external_call(&self) -> bool {
+        self.inner.shared.lock().unwrap().external_call
+    }
+
     /// The latest frame of someone's camera or screen in the current session
     /// (this side's own included, as a preview), None when it shows nothing.
     pub fn frame(&self, identity: &str, source: VideoSource) -> Option<VideoFrame> {

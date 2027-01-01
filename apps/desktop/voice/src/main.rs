@@ -712,7 +712,7 @@ impl Voice {
                         publication.set_video_quality(quality);
                     }
                     self.watched.remove(&publication.sid());
-                    let shown = Watched::start(track.rtc_track(), source, identity, frames.clone());
+                    let shown = Watched::start(track.rtc_track(), source, identity, frames.clone(), false);
                     self.watched.insert(publication.sid(), shown);
                 }
             }

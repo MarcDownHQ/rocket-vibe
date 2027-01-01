@@ -25,7 +25,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
-/// At most this many frames a second reach the app, per track.
 const FRAME_INTERVAL: Duration = Duration::from_millis(66);
 /// What the app receives at most: cards are small, a screen fills the stage.
 const CAMERA_FIT: (u32, u32) = (640, 480);
@@ -236,9 +235,10 @@ pub struct Watched {
 }
 
 impl Watched {
-    pub fn start(track: RtcVideoTrack, source: Source, identity: String, frames: Arc<Frames>) -> Self {
+    pub fn start(track: RtcVideoTrack, source: Source, identity: String, frames: Arc<Frames>, external: bool) -> Self {
+        let interval = if external && source == Source::Screen { FRAME_INTERVAL / 2 } else { FRAME_INTERVAL };
         let screening = Arc::new(Screening { frames, source, identity, over: AtomicBool::new(false) });
-        Self { task: tokio::spawn(watch(track, screening.clone())), screening }
+        Self { task: tokio::spawn(watch(track, screening.clone(), interval)), screening }
     }
 
     pub fn source(&self) -> Source {
@@ -261,7 +261,7 @@ impl Drop for Watched {
     }
 }
 
-async fn watch(track: RtcVideoTrack, screening: Arc<Screening>) {
+async fn watch(track: RtcVideoTrack, screening: Arc<Screening>, interval: Duration) {
     use futures_util::StreamExt;
     let mut stream = NativeVideoStream::new(track);
     let mut next = Instant::now();
@@ -270,7 +270,7 @@ async fn watch(track: RtcVideoTrack, screening: Arc<Screening>) {
         if now < next {
             continue;
         }
-        next = (next + FRAME_INTERVAL).max(now + FRAME_INTERVAL / 2);
+        next = (next + interval).max(now + interval / 2);
         let buffer = frame.buffer.to_i420();
         screening.show(&buffer);
     }
