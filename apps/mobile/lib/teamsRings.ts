@@ -26,6 +26,7 @@ type System = {
   show(ring: Ring, remaining: number): void;
   dismiss(id: string): void;
   missed(ring: Ring): void;
+  declineFailed(): void;
 };
 
 export class TeamsRings {
@@ -182,7 +183,7 @@ export class TeamsRings {
     const current = this.current;
     if (!current || current.ring.id !== id || current.ring.answering) return;
     this.clear();
-    if (current.ring.until > Date.now()) void current.source.calls?.decline?.(current.ring.callId).catch(() => {});
+    if (current.ring.until > Date.now()) void current.source.calls?.decline?.(current.ring.callId).catch(() => this.system.declineFailed());
   }
 
   accept(id: string): boolean {
