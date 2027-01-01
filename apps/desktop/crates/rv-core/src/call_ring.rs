@@ -60,6 +60,13 @@ pub struct IncomingCall {
     /// Where declining it goes, when the ring named it (Teams' `reject` link).
     pub decline: Option<String>,
     pub decline_only: bool,
+    pub end_and_answer: bool,
+}
+
+impl IncomingCall {
+    pub fn accept_label(&self) -> Option<&'static str> {
+        (!self.decline_only).then_some(if self.end_and_answer { "call.end_and_answer" } else { "voice_session.accept" })
+    }
 }
 
 pub fn signal_of(message: &Message) -> Option<CallSignal> {
@@ -164,6 +171,7 @@ impl Rings {
             until: (*ts).min(now) + RING_MS,
             decline: None,
             decline_only: false,
+            end_and_answer: false,
         };
         self.current = Some(call.clone());
         Some(call)
@@ -198,7 +206,7 @@ impl Rings {
             return (false, notices);
         }
         let Some(call) = self.current.take_if(|c| c.message_id == id) else { return (false, notices) };
-        if self.promoted && missed {
+        if (self.promoted || call.end_and_answer) && missed {
             notices.push(call);
         }
         while let Some(next) = self.waiting.pop_front() {
@@ -271,6 +279,7 @@ mod tests {
             until: 45_000,
             decline: Some("https://api.flightproxy.teams.microsoft.com/reject".into()),
             decline_only: false,
+            end_and_answer: false,
         };
         let mut rings = Rings::default();
         assert_eq!(rings.ring(teams("call-1")), RingStatus::Showing);

@@ -315,12 +315,13 @@ impl Session {
             Target::Incoming(rid) => self.teams_ringing.lock().unwrap().remove(rid),
             _ => None,
         };
+        let voice = self.teams_calls.prepare(voice, ringing.as_ref().and_then(|ringing| ringing.replace.clone()));
         let record = match (ringing, &target) {
             (Some(ringing), _) => ringing.record,
             (None, Target::Incoming(_)) => CallRecord::begin(Direction::Incoming),
             (None, _) => CallRecord::begin(Direction::Outgoing),
         };
-        let placed = self.place_recorded_call(voice, target, label, (&record, attempt)).await;
+        let placed = self.place_recorded_call(&voice, target, label, (&record, attempt)).await;
         if let Err(e) = &placed {
             if voice.left(attempt) {
                 record.end(By::User, "left", None);

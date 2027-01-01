@@ -136,6 +136,8 @@ pub fn available() -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum VoiceError {
+    #[error("voice_busy")]
+    Busy,
     #[error("voice_unavailable")]
     Unavailable,
     #[error("voice_sidecar_failed")]
@@ -153,6 +155,7 @@ pub enum VoiceError {
 impl VoiceError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Busy => "voice_busy",
             Self::Unavailable => "voice_unavailable",
             Self::Spawn => "voice_sidecar_failed",
             Self::Incompatible => "voice_sidecar_incompatible",
@@ -618,9 +621,63 @@ fn meeting_token(meeting: &url::Url) -> Option<String> {
     meeting.query_pairs().find(|(k, _)| k == "jwt").map(|(_, v)| v.into_owned()).filter(|t| !t.is_empty())
 }
 
+#[derive(Default)]
+pub struct TeamsCalls {
+    current: Mutex<Weak<Inner>>,
+    switching: tokio::sync::Mutex<()>,
+}
+
+#[derive(Clone)]
+pub struct ActiveTeamsCall(Weak<Inner>);
+
+impl TeamsCalls {
+    pub fn active(&self) -> Option<ActiveTeamsCall> {
+        let current = self.current.lock().unwrap().clone();
+        let inner = current.upgrade()?;
+        let active = inner.shared.lock().unwrap().snapshot.room.is_some();
+        active.then_some(ActiveTeamsCall(current))
+    }
+
+    pub fn prepare(self: &Arc<Self>, voice: &VoiceController, replace: Option<ActiveTeamsCall>) -> VoiceController {
+        VoiceController {
+            inner: voice.inner.clone(),
+            teams: Some(TeamsStart { calls: self.clone(), replace, attempt: voice.attempt() }),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TeamsStart {
+    calls: Arc<TeamsCalls>,
+    replace: Option<ActiveTeamsCall>,
+    attempt: Attempt,
+}
+
+impl TeamsStart {
+    async fn switch(&self, next: &VoiceController, answering: bool) -> Result<(), VoiceError> {
+        let current = self.calls.current.lock().unwrap().clone();
+        if let Some(inner) = current.upgrade().filter(|inner| !Arc::ptr_eq(inner, &next.inner)) {
+            let previous = VoiceController { inner, teams: None };
+            if previous.snapshot().room.is_some() {
+                if !answering || self.replace.as_ref().is_none_or(|old| !old.0.ptr_eq(&current)) {
+                    return Err(VoiceError::Busy);
+                }
+                previous.disconnect().await;
+            } else {
+                previous.close().await;
+            }
+        }
+        if next.left(self.attempt) {
+            return Err(VoiceError::Exited);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub struct VoiceController {
     inner: Arc<Inner>,
+    teams: Option<TeamsStart>,
 }
 impl Default for VoiceController {
     fn default() -> Self {
@@ -639,6 +696,7 @@ impl VoiceController {
     fn build(program: Option<PathBuf>, args: Vec<String>) -> Self {
         let (changes, _) = broadcast::channel(64);
         Self {
+            teams: None,
             inner: Arc::new(Inner {
                 program,
                 args,
@@ -974,6 +1032,10 @@ impl VoiceController {
         keys: Option<VoiceKeys>,
         connect: Command,
     ) -> Result<(), VoiceError> {
+        let _switch = match &self.teams {
+            Some(start) => Some(start.calls.switching.lock().await),
+            None => None,
+        };
         let mut process = self.inner.process.lock().await;
         // A new generation first: the old sidecar's last words are ignored.
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1016,6 +1078,12 @@ impl VoiceController {
         let started = async {
             let (child, stdin, lines) = self.inner.spawn().await?;
             let mut sidecar = Sidecar { generation, child, stdin };
+            if let Some(start) = &self.teams {
+                if self.left(start.attempt) {
+                    return Err(VoiceError::Exited);
+                }
+                start.switch(self, matches!(connect, Command::ConnectExternal { answering: true, .. })).await?;
+            }
             for command in &commands {
                 send(&mut sidecar.stdin, command).await?;
             }
@@ -1029,6 +1097,9 @@ impl VoiceController {
                     tokio::spawn(receive(Arc::downgrade(&self.inner), generation, listener, token));
                 }
                 *process = Some(sidecar);
+                if let Some(start) = &self.teams {
+                    *start.calls.current.lock().unwrap() = Arc::downgrade(&self.inner);
+                }
                 if let (Some(key), Some(keys)) = (key, keys) {
                     let every = self.inner.key_refresh;
                     tokio::spawn(follow(Arc::downgrade(&self.inner), generation, key.epoch, keys, every));

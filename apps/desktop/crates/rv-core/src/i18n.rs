@@ -1025,6 +1025,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.decline_only", "Impossible de répondre sur cet appareil.", "You can’t answer on this device."),
     ("voice_session.incoming_from", "{name} vous appelle", "{name} is calling you"),
     ("voice_session.incoming_on", "{name} vous appelle sur {server}", "{name} is calling you on {server}"),
+    ("call.end_and_answer", "Raccrocher et répondre", "End and answer"),
     ("voice_session.accept", "Accepter", "Accept"),
     ("voice_session.decline", "Refuser", "Decline"),
     ("voice_session.call", "📞 Appel", "📞 Call"),
