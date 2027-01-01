@@ -8,7 +8,7 @@
 
 **When** 2026-12-08
 
-**What** A Teams account's chat events arrive on a Trouter socket.io 0.9 connection whose endpoint is registered for the chat app, covering every conversation with nothing subscribed per room; calls ring on a second socket of their own, which the chat socket opens and closes with itself. The client sends the heartbeat Trouter never pushes and registers again before the registration lapses.
+**What** A Teams account's chat events arrive on a Trouter socket.io 0.9 connection whose endpoint is registered for the chat app, covering every conversation with nothing subscribed per room; calls ring on a second socket of their own, opened with the account and kept through the chat one's losses (DEC-20270101-c13f6a). The client sends the heartbeat Trouter never pushes and registers again before the registration lapses.
 
 **Why** Since December 2026 a calling registration on the chat socket's path silences that socket's chat pushes, which left Teams accounts with neither chat nor ringing until the registrations were split.
 

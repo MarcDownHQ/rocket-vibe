@@ -18,6 +18,9 @@ section here.
 
 ### Fixed
 
+- Teams calls reach the app again within about a second when their connection drops. It used to take 20 seconds, during which a call could be missed. A connection about to expire is replaced before it ends.
+- If Teams calls have not been able to reach the app for 30 seconds, the account says "Calls are not reaching this app".
+- A Teams call whose connection moves keeps working when Teams refuses the new address the first time. A call placed while the app reconnects waits for the new address instead of using the old one.
 - In a one-to-one Teams call, a share or a camera started while Teams is busy now goes out as soon as Teams takes it. It used to be dropped after about six seconds. The call keeps trying for 90 seconds, then says the share was refused.
 - In a one-to-one Teams call, the other person's camera and shared screen now show even when Teams has not said who is in the call yet, or when a recorder or a bot is in it too.
 - Linux call alerts expire even on desktops that keep closed popups on screen. WhatsApp clears calls resolved on another device and Teams ignores invitations that arrive after the call ended.

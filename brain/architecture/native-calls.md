@@ -1294,7 +1294,8 @@ goes out as this side's video.
 ### Teams calls staying up (2026-12-19)
 
 Android and the desktop core wait up to 20 seconds for the Trouter route before placing or answering a call.
-They keep the endpoint ID across reconnects and register callback URLs again when the route changes.
+They keep the endpoint ID across reconnects and register callback URLs again when the route changes: the
+call leg and the conversation are each told until they take the new one (DEC-20270101-c13f6a).
 A channel joins the live message ID. A meeting can admit someone after an initial lobby response.
 The roster drops stale changes and excludes inactive and waiting endpoints.
 
