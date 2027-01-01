@@ -20,7 +20,7 @@ const refusal = (status: number) => Object.assign(new Error(`http_${status}`), {
 const at = (doc: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, key) => (v as Record<string, unknown> | undefined)?.[key], doc);
 
 /** A call placed on a fake engine against a fake calling service, or with `hosted` a channel's joined. */
-async function placed(hosted = false) {
+async function placed(hosted = false, poll?: CallDeps['poll']) {
   const posted: [string, Doc][] = [];
   const said: unknown[] = [];
   const listeners = new Set<(envelope: Doc) => void>();
@@ -53,13 +53,18 @@ async function placed(hosted = false) {
       posted.push([path, body]);
       if (path === '/placed/leg' && refuses.has('the new address') && JSON.stringify(body).includes('https://t2/')) throw refusal(503);
       const refused = refuses.get(path);
-      if (refused !== undefined && !(path.endsWith('/leg') && body.callAcceptanceAcknowledgement !== undefined)) throw refusal(refused);
-      if (path === '/api/v2/epconv') return conversation(at(body, 'callInvitation.transferor') === null ? 'placed' : 'transferred');
+      const acknowledgement = path.endsWith('/leg') && body.callAcceptanceAcknowledgement !== undefined && body.callParticipantUpdate === undefined;
+      if (refused !== undefined && !acknowledgement) throw refusal(refused);
+      if (path === '/api/v2/epconv') {
+        const created = conversation(at(body, 'callInvitation.transferor') === null ? 'placed' : 'transferred');
+        if (poll) (created.links as Doc).subscribe = HOST + '/first';
+        return created;
+      }
       if (path === '/merged/attach') return { callInvitation: { links: { acceptance: `${HOST}/merged/accept` } }, additionalActionResponses: [{ output: conversation('merged') }] };
       if (path === '/merged/accept') return { callAcceptanceAcknowledgement: { links: { callLeg: `${HOST}/merged/leg` } } };
       return {};
     },
-    poll: () => new Promise(() => {}),
+    poll: poll ?? (() => new Promise(() => {})),
     put: async () => {},
     pushes: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     over: (listener) => { over = listener; return () => {}; },
@@ -108,11 +113,11 @@ async function placed(hosted = false) {
   const callback = (body: Doc) => at(body, 'callInvitation.links.acceptance');
   const first = asked('/api/v2/epconv')[0]!;
   const pickUp = (from: unknown, name: string) => push(from, 'call/acceptance', { callAcceptance: {
-    mediaContent: { blob: ANSWER, contentType: 'application/sdp-ngc-0.5' }, links: { acknowledgement: `${HOST}/${name}/ack`, callLeg: `${HOST}/${name}/leg`, mediaRenegotiation: `${HOST}/${name}/offer` },
+    callKeepAliveInterval: 2700, mediaContent: { blob: ANSWER, contentType: 'application/sdp-ngc-0.5' }, links: { acknowledgement: `${HOST}/${name}/ack`, callLeg: `${HOST}/${name}/leg`, mediaRenegotiation: `${HOST}/${name}/offer` },
   } });
   return {
     over: async (conversation: string) => { over(conversation); await settle(); },
-    asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
+    deps, asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
     moves: (address: string | null) => { route = address; },
@@ -217,15 +222,117 @@ describe('a Teams call that moves', () => {
 
 describe('a Teams call whose address moves', () => {
   /** A call under a clock that only `pass` moves. */
-  const clocked = async (t: TestContext) => {
+  const clocked = async (t: TestContext, poll?: CallDeps['poll']) => {
     mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
     t.after(() => mock.timers.reset());
-    const call = await placed();
+    const call = await placed(false, poll);
     const pass = async (ms: number) => {
       for (let left = ms; left > 0; left -= 250) { mock.timers.tick(250); await call.settle(); }
     };
     return { ...call, pass };
   };
+
+  for (const misses of [2, 10]) {
+    test(`the lease recovers after ${misses} failures and restarts from the first address if the next expires`, async (t) => {
+      const polls: [string, number][] = [];
+      const call = await clocked(t, async (url) => {
+        polls.push([url.slice(HOST.length), Date.now()]);
+        if (polls.length <= misses) throw refusal(503);
+        if (polls.length === misses + 1) return { nextSubscribeUrl: HOST + '/next' };
+        if (polls.length === misses + 2) throw refusal(410);
+        return new Promise<Doc>(() => {});
+      });
+      await call.pickUp(call.link, 'placed');
+      await call.pass(60_000);
+      assert.deepEqual(polls.map(([path]) => path), [...Array<string>(misses + 1).fill('/first'), '/next', '/first']);
+      const gaps = polls.slice(1).map(([, time], i) => time - polls[i]![1]);
+      assert.deepEqual(gaps, [...[1000, 2000, 4000, 5000, 5000, 5000, 5000, 5000, 5000, 5000].slice(0, misses), 0, 1000]);
+      assert.ok(!call.said.some(Array.isArray));
+      await call.hangUp();
+    });
+  }
+
+  for (const status of [404, 410]) {
+    test(`a missing leg (${status}) ends a call without a push and stops renewing it`, async (t) => {
+      let polls = 0;
+      const call = await clocked(t, async () => { polls++; throw refusal(503); });
+      await call.pickUp(call.link, 'placed');
+      call.refuses.set('/placed/leg', status);
+      await call.pass(60_000);
+      assert.deepEqual(call.said.at(-1), ['ended', 'remote_ended']);
+      const stopped = polls;
+      await call.pass(70_000);
+      assert.equal(polls, stopped);
+      assert.equal(call.asked('/placed/leg').length, 2);
+      assert.equal(call.asked('/placed/leave').length, 0);
+    });
+  }
+
+  test('a reconnect checks the leg immediately, even at the same address', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    await call.socket(false);
+    call.refuses.set('/placed/leg', 410);
+    await call.socket(true);
+    assert.ok(call.said.some((item) => Array.isArray(item) && item[1] === 'remote_ended'));
+  });
+
+  test('a missing leg during re-registration ends the call even if notification links never answer', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    call.refuses.set('/placed/leg', 404);
+    const post = call.deps.post;
+    call.deps.post = (url, chain, body) => url.endsWith('/notifications') ? new Promise(() => {}) : post(url, chain, body);
+    call.moves('https://t2/');
+    await call.pass(2250);
+    assert.deepEqual(call.said.at(-1), ['ended', 'remote_ended']);
+  });
+
+  for (const request of ['keep-alive', 'route change', 'leg change']) {
+    test(`a late refusal after a ${request} cannot end a replacement leg`, async (t) => {
+      const call = await clocked(t);
+      await call.pickUp(call.link, 'placed');
+      const held = Promise.withResolvers<Doc>();
+      const post = call.deps.post;
+      const delayed = request === 'leg change' ? '/intermediate/leg' : '/placed/leg';
+      let pending = false;
+      call.deps.post = (url, chain, body) => {
+        if (!url.endsWith(delayed)) return post(url, chain, body);
+        pending = true;
+        return held.promise;
+      };
+      if (request === 'route change') call.moves('https://t2/');
+      if (request === 'leg change') await call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: {}, links: { callLeg: HOST + delayed } });
+      await call.pass(request === 'keep-alive' ? 60_000 : 2250);
+      assert.ok(pending);
+      await call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: {}, links: { callLeg: HOST + '/next/leg' } });
+      assert.equal(call.asked('/next/leg').length, 1);
+      held.reject(refusal(410));
+      await call.settle();
+      await call.pass(60_000);
+      assert.equal(call.asked('/next/leg').length, 2);
+      assert.ok(!call.said.some(Array.isArray));
+      await call.hangUp();
+    });
+  }
+
+  test('a server error and a lost answer retry sooner, then the usual interval returns', async (t) => {
+    const call = await clocked(t);
+    await call.pickUp(call.link, 'placed');
+    const post = call.deps.post;
+    const when: number[] = [];
+    call.deps.post = async (url, chain, body) => {
+      if (url.endsWith('/placed/leg')) {
+        when.push(Date.now());
+        if (when.length === 1) throw refusal(503);
+        if (when.length === 2) throw new Error('offline');
+      }
+      return post(url, chain, body);
+    };
+    await call.pass(127_000);
+    assert.deepEqual(when, [60_000, 62_000, 67_000, 127_000]);
+    await call.hangUp();
+  });
 
   test('tells each side until it takes the new one, and no more', async (t) => {
     const call = await clocked(t);
