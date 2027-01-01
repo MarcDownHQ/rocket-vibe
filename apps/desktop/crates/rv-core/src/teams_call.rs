@@ -312,7 +312,7 @@ impl Session {
     ) -> Result<(), RestError> {
         let attempt = voice.attempt();
         let ringing = match &target {
-            Target::Incoming(rid) => self.teams_ringing.lock().unwrap().take_if(|ringing| ringing.rid == *rid),
+            Target::Incoming(rid) => self.teams_ringing.lock().unwrap().remove(rid),
             _ => None,
         };
         let record = match (ringing, &target) {
@@ -597,7 +597,7 @@ impl Session {
             }
             return Err(error);
         }
-        self.dismiss_call();
+        self.finish_ring(&ring.0, false);
         Ok(())
     }
 }

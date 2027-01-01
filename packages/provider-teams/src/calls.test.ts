@@ -35,10 +35,10 @@ test('a ring names its caller and decline link; the conversation events after it
     { attach: 'https://x/attach', offer: { sdp: 'v=0', sdpType: null, mediaLeg: 'LEG' }, participant: null, conversation: 'https://x/conv/1' });
   const group = { ...gp, conversationInvitation: { isMultiParty: true }, groupContext: { threadId: '19:abc@thread.v2' } };
   assert.equal((callPush(push({ evt: 107, gp: base64(group) })) as { thread: string }).thread, '19:abc@thread.v2');
-  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved', callId: null, conversation: null });
+  assert.deepEqual(callPush(push({ evt: 115, cp: 'gzip' })), { kind: 'moved', answeredElsewhere: true, callId: null, conversation: null });
   const cp = gzipSync(JSON.stringify({ correlationId: 'c1', conversationController: 'https://x/conv/1' })).toString('base64');
-  assert.deepEqual(callPush(push({ evt: 115, cp })), { kind: 'moved', callId: 'c1', conversation: null });
-  assert.deepEqual(callPush(push({ evt: 116, cp })), { kind: 'moved', callId: 'c1', conversation: 'https://x/conv/1' });
+  assert.deepEqual(callPush(push({ evt: 115, cp })), { kind: 'moved', answeredElsewhere: true, callId: 'c1', conversation: null });
+  assert.deepEqual(callPush(push({ evt: 116, cp })), { kind: 'moved', answeredElsewhere: false, callId: 'c1', conversation: 'https://x/conv/1' });
   assert.equal(callPush(push({ evt: 1 })), null);
   assert.equal(callPush(push({ resourceType: 'NewMessage' })), null);
   assert.equal(DECLINE_BODY.callEnd.code, 603);
@@ -144,4 +144,29 @@ test('roomless Teams calls keep their own answer and decline links, and a late r
     assert.equal(declined.at(-1), 'https://x/reject/' + id);
   }
   assert.equal(declined.length, 3);
+});
+
+test('two invitations in one chat keep independent answers and decline links through a socket handoff', async t => {
+  const me = '8:orgid:e91438dc-73eb-4dd2-9689-2d77b9bd5fcc';
+  const session = { kind: 'teams', teamsTenantId: 'tenant', teamsRefresh: 'refresh', userId: me, baseUrl: 'https://teams.microsoft.com', username: 'Me' } as Session;
+  const back = createTeamsProvider(session, { onTokenRejected: null }, () => 'id');
+  const front = createTeamsProvider(session, { onTokenRejected: null }, () => 'id');
+  const declines: string[] = [];
+  t.mock.method(TeamsClient.prototype, 'declineCall', async (url: string) => { declines.push(url); });
+  const invite = (callId: string) => ({ collection: CALL_COLLECTION, eventKey: '', args: [{
+    kind: 'ring', callId, callerMri: '8:orgid:f1c9871e-4fe6-43b1-aa6f-5151f41cb073', callerName: 'Ada', multiParty: false,
+    thread: null, reject: 'https://x/reject/' + callId, answer: { attach: 'https://x/attach/' + callId },
+  }] });
+  const first = invite('one');
+  const original = back.callSignal!(first);
+  assert.ok(original?.kind === 'ring' && original.rid.startsWith('19:'));
+  const second = front.callSignal!(invite('two'), new Set([original.rid]));
+  assert.ok(second?.kind === 'ring');
+  assert.notEqual(second.rid, original.rid);
+  assert.deepEqual(front.callSignal!(first), original);
+  assert.equal(back.calls!.answerable!(original.rid), false);
+  await front.calls!.decline!(second.callId);
+  assert.equal(front.calls!.answerable!(original.rid), true);
+  await front.calls!.decline!(original.callId);
+  assert.deepEqual(declines, ['https://x/reject/two', 'https://x/reject/one']);
 });

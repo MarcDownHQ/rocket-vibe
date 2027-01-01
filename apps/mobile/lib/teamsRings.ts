@@ -14,15 +14,19 @@ type Ring = Extract<CallSignal, { kind: 'ring' }> & {
   answering: boolean;
 };
 
+type Invitation = { ring: Ring; event: DdpEvent; source: Source; waited: boolean };
+
 type System = {
   id(): string;
   enabled(origin: string): boolean;
   show(ring: Ring, remaining: number): void;
   dismiss(id: string): void;
+  missed(ring: Ring): void;
 };
 
 export class TeamsRings {
-  private current: { ring: Ring; event: DdpEvent; source: Source } | null = null;
+  private current: Invitation | null = null;
+  private readonly waiting = new Map<string, Invitation>();
   private front: Source | null = null;
   private notification: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,8 +51,7 @@ export class TeamsRings {
     return ring && !ring.answering && this.matches(this.front) ? ring : null;
   };
 
-  private matches(source: Source | null): boolean {
-    const ring = this.read();
+  private matches(source: Source | null, ring = this.read()): boolean {
     return ring !== null && source?.identity.kind === 'teams' && source.identity.origin === ring.origin && source.identity.accountId === ring.user;
   }
 
@@ -67,31 +70,53 @@ export class TeamsRings {
         this.ended.add(key);
         if (this.ended.size > 200) this.ended.delete(this.ended.values().next().value!);
       }
-      source.callSignal?.(event);
-      if (this.current && this.matches(source) && (push.callId === null || push.callId === this.current.ring.messageId)) {
-        if (source !== this.current.source) this.current.source.callSignal?.(event);
-        this.clear();
+      const pending = this.waiting.get(key);
+      if (pending) {
+        this.waiting.delete(key);
+        pending.source.callSignal?.(event);
+        if (!push.answeredElsewhere) this.system.missed(pending.ring);
+        return;
+      }
+      const current = this.current;
+      if (current && this.matches(source) && (push.callId === null || push.callId === current.ring.messageId)) {
+        current.source.callSignal?.(event);
+        this.clear(!push.answeredElsewhere);
       }
       return;
     }
-    if (this.current || this.seen.has(key) || this.ended.has(key)) return;
+    if (this.seen.has(key) || this.ended.has(key) || this.waiting.has(key)) return;
     if (source !== this.front && !this.system.enabled(origin)) return;
-    const signal = source.callSignal?.(event);
+    const occupied = new Set<string>();
+    for (const invitation of [this.current, ...this.waiting.values()]) {
+      const active = invitation?.ring;
+      if (active && active.origin === origin && active.user === user) occupied.add(active.rid);
+    }
+    const signal = source.callSignal?.(event, occupied);
     if (signal?.kind !== 'ring') return;
     this.seen.add(key);
     if (this.seen.size > 200) this.seen.delete(this.seen.values().next().value!);
     const ring = { ...signal, id: this.system.id(), origin, user, until: Date.now() + SERVER_RING_MS, answering: false };
-    this.current = { ring, source, event };
-    this.timer = setTimeout(() => this.clear(), SERVER_RING_MS);
+    const next = { ring, source, event, waited: this.current !== null };
+    if (this.current) this.waiting.set(key, next);
+    else this.display(next);
+  }
+
+  private display(next: Invitation): void {
+    this.current = next;
+    this.timer = setTimeout(() => this.clear(true), next.ring.until - Date.now());
     this.refresh();
   }
 
   refresh(): void {
+    for (const [key, { ring }] of this.waiting) {
+      if (!this.matches(this.front, ring) && !this.system.enabled(ring.origin)) this.waiting.delete(key);
+    }
     const ring = this.read();
     if (!ring) return;
     const remaining = ring.until - Date.now();
     const local = this.matches(this.front);
-    if (remaining <= 0 || (!local && !ring.answering && !this.system.enabled(ring.origin))) return this.clear();
+    if (remaining <= 0) return this.clear(true);
+    if (!local && !ring.answering && !this.system.enabled(ring.origin)) return this.clear();
     if (local || ring.answering) this.dismiss();
     else if (!this.notification) {
       this.notification = ring.id;
@@ -101,6 +126,7 @@ export class TeamsRings {
   }
 
   forget(source: Source): void {
+    for (const [key, next] of this.waiting) if (next.source === source) this.waiting.delete(key);
     if (this.current?.source === source) this.clear();
   }
 
@@ -128,8 +154,8 @@ export class TeamsRings {
     const current = this.current;
     if (!current || !this.matches(source) || current.ring.id !== id || current.ring.rid !== room) return false;
     if (!current.ring.answering || current.ring.until <= Date.now()) return false;
-    this.clear();
     if (current.source !== source) source.callSignal?.(current.event);
+    this.clear();
     return true;
   }
 
@@ -138,10 +164,19 @@ export class TeamsRings {
     this.notification = null;
   }
 
-  private clear(): void {
+  private clear(missed = false): void {
     clearTimeout(this.timer);
+    const previous = this.current;
     this.current = null;
     this.dismiss();
+    if (missed && previous?.waited && !previous.ring.answering) this.system.missed(previous.ring);
+    for (const [key, next] of this.waiting) {
+      this.waiting.delete(key);
+      const { ring } = next;
+      if (!this.matches(this.front, ring) && !this.system.enabled(ring.origin)) continue;
+      if (ring.until > Date.now()) return this.display(next);
+      this.system.missed(ring);
+    }
     this.emit();
   }
 

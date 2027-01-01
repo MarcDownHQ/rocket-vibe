@@ -1459,6 +1459,9 @@ impl AppWindow {
                 });
                 match caller {
                     Some((id, rid, caller, session)) => {
+                        if self.background_ring.borrow().as_ref().is_some_and(|ring| ring.key == key && ring.id != id) {
+                            self.end_background_ring();
+                        }
                         let answer = Answer::Call(session, rid.clone());
                         self.ring_background(&notice.info, id, &rid, &caller, answer, false)
                     }

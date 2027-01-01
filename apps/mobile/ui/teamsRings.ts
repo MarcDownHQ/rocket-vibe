@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { TeamsRings } from '../lib/teamsRings.ts';
@@ -19,6 +20,12 @@ export const teamsRings = new TeamsRings({
   show: (ring, remaining) => {
     const { name, label } = teamsCaller(ring);
     void VoiceNative?.ringTeams?.(ring.id, name, remaining, !!ring.declineOnly, label).catch(() => {});
+  },
+  missed: ring => {
+    void Notifications.scheduleNotificationAsync({
+      content: { title: teamsCaller(ring).name, body: translateCurrent('call.missed') },
+      trigger: null,
+    }).catch(() => {});
   },
   dismiss: id => { void VoiceNative?.dismissRing(id).catch(() => {}); },
 });

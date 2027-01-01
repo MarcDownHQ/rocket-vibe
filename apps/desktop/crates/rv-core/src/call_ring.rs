@@ -95,12 +95,20 @@ pub fn rocketchat_check(info: &Value) -> Option<CallCheck> {
     })
 }
 
-/// The rings of one session: which call messages were seen, and the one ringing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RingStatus {
+    Showing,
+    Waiting,
+    Duplicate,
+}
+
 #[derive(Debug, Default)]
 pub struct Rings {
     seen: VecDeque<String>,
     over: VecDeque<String>,
     current: Option<IncomingCall>,
+    promoted: bool,
+    waiting: VecDeque<IncomingCall>,
 }
 
 fn remember(ids: &mut VecDeque<String>, id: &str) {
@@ -161,16 +169,47 @@ impl Rings {
         Some(call)
     }
 
-    /// A call the server rang here itself (Teams): rings unless another one
-    /// does or this one already rang.
-    pub fn ring(&mut self, call: IncomingCall) -> bool {
-        let known = |ids: &VecDeque<String>| ids.iter().any(|id| id == &call.message_id);
-        if self.current.is_some() || known(&self.seen) || known(&self.over) {
-            return false;
+    pub fn ring(&mut self, call: IncomingCall) -> RingStatus {
+        let known = |ids: &VecDeque<String>| ids.contains(&call.message_id);
+        if known(&self.seen)
+            || known(&self.over)
+            || self.current.iter().chain(&self.waiting).any(|c| c.message_id == call.message_id)
+        {
+            return RingStatus::Duplicate;
         }
         remember(&mut self.seen, &call.message_id);
+        if self.current.is_some() {
+            self.waiting.push_back(call);
+            return RingStatus::Waiting;
+        }
         self.current = Some(call);
-        true
+        self.promoted = false;
+        RingStatus::Showing
+    }
+
+    pub fn finish_ring(&mut self, id: &str, now: i64, missed: bool) -> (bool, Vec<IncomingCall>) {
+        remember(&mut self.over, id);
+        let mut notices = Vec::new();
+        if let Some(position) = self.waiting.iter().position(|c| c.message_id == id) {
+            let call = self.waiting.remove(position).unwrap();
+            if missed {
+                notices.push(call);
+            }
+            return (false, notices);
+        }
+        let Some(call) = self.current.take_if(|c| c.message_id == id) else { return (false, notices) };
+        if self.promoted && missed {
+            notices.push(call);
+        }
+        while let Some(next) = self.waiting.pop_front() {
+            if next.until > now {
+                self.current = Some(next);
+                self.promoted = true;
+                break;
+            }
+            notices.push(next);
+        }
+        (true, notices)
     }
 
     /// The call message became an ended call (kChat's edited post). True when it rang.
@@ -234,15 +273,24 @@ mod tests {
             decline_only: false,
         };
         let mut rings = Rings::default();
-        assert!(rings.ring(teams("call-1")));
-        assert!(!rings.ring(teams("call-2")), "one rings at a time");
-        assert!(rings.stop_if(|c| c.message_id == "call-1"));
-        assert!(!rings.ring(teams("call-1")), "a call rings once");
-        assert!(rings.ring(teams("call-2")));
+        assert_eq!(rings.ring(teams("call-1")), RingStatus::Showing);
+        let second = IncomingCall { until: 50_000, ..teams("call-2") };
+        assert_eq!(rings.ring(second.clone()), RingStatus::Waiting);
+        assert_eq!(rings.current().unwrap().message_id, "call-1");
+        assert_eq!(rings.finish_ring("call-1", 10_000, true), (true, vec![]));
+        assert_eq!(rings.ring(teams("call-1")), RingStatus::Duplicate);
+        assert_eq!(rings.ring(teams("call-2")), RingStatus::Duplicate);
+        assert_eq!(rings.current(), Some(&second));
         assert_eq!(
             rings.current().and_then(|c| c.decline.as_deref()),
             Some("https://api.flightproxy.teams.microsoft.com/reject")
         );
+        assert_eq!(rings.finish_ring("call-2", 50_000, true), (true, vec![second.clone()]));
+        let mut rings = Rings::default();
+        rings.ring(teams("call-1"));
+        rings.ring(second.clone());
+        assert_eq!(rings.finish_ring("call-1", 50_000, true), (true, vec![second]));
+        assert!(rings.current().is_none());
     }
 
     #[test]

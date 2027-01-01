@@ -91,6 +91,9 @@ impl AppWindow {
             (Some(call), Some(Chat::Legacy(session))) => {
                 let caller = caller(&session, &call);
                 let id = call.call_id.clone();
+                if self.background_ring.as_ref().is_some_and(|ring| ring.key == key && ring.id != id) {
+                    self.end_background_ring(window, cx);
+                }
                 let rid = call.rid.clone();
                 self.ring_background(info, id, &rid, &caller, Ringing::Call(session, call), false, window, cx);
             }

@@ -111,7 +111,7 @@ export type CallPush =
       /** What answering it here takes, when the push carries it. */
       answer: TeamsAnswering | null }
   /** The call `callId` names, else whichever rings, was taken elsewhere or is over; `conversation` is the one that ended. */
-  | { kind: 'moved'; callId: string | null; conversation: string | null };
+  | { kind: 'moved'; answeredElsewhere?: boolean; callId: string | null; conversation: string | null };
 
 /** The presence changes pushed to the chat registration's
  *  `unifiedPresenceService` path: `{presence: [{mri, presence: {availability}}]}`. */
@@ -149,7 +149,7 @@ export function callPush(envelope: Doc): CallPush | null {
   const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
   if (doc?.evt === 115 || doc?.evt === 116) {
     const about = typeof doc.cp === 'string' ? jsonOfBase64(doc.cp) : null;
-    return { kind: 'moved', callId: text(about?.correlationId), conversation: doc.evt === 116 ? text(about?.conversationController) : null };
+    return { kind: 'moved', answeredElsewhere: doc.evt === 115, callId: text(about?.correlationId), conversation: doc.evt === 116 ? text(about?.conversationController) : null };
   }
   const described = doc?.gp ?? doc?.cp;
   if (doc?.evt !== 107 || typeof described !== 'string') return null;

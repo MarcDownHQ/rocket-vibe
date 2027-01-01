@@ -300,11 +300,10 @@ pub struct Session {
     /// call's id, its caller and what answering takes.
     pub(crate) teams_answerable: Mutex<HashMap<String, (String, String, crate::teams::frames::Answering)>>,
     /// The record of the Teams call ringing here, until it is answered or over.
-    pub(crate) teams_ringing: Mutex<Option<Ringing>>,
+    pub(crate) teams_ringing: Mutex<HashMap<String, Ringing>>,
 }
 
 pub(crate) struct Ringing {
-    pub(crate) rid: String,
     call_id: String,
     pub(crate) record: CallRecord,
 }
@@ -3080,30 +3079,54 @@ impl Session {
 
     /// Answered or ignored here: it rings no more.
     pub fn dismiss_call(&self) {
-        if let Some(ringing) = self.teams_ringing.lock().unwrap().as_ref() {
-            ringing.record.step("prompt closed here", &[]);
+        if let Some(call) = self.incoming_call() {
+            if let Some(ringing) = self.teams_ringing.lock().unwrap().get(&call.rid) {
+                ringing.record.step("prompt closed here", &[]);
+            }
+            self.finish_ring(&call.message_id, false);
         }
-        if self.rings.lock().unwrap().stop_if(|_| true) {
+    }
+
+    pub(crate) fn finish_ring(&self, id: &str, missed: bool) {
+        let now = chrono::Utc::now().timestamp_millis();
+        let (changed, notices) = self.rings.lock().unwrap().finish_ring(id, now, missed);
+        for call in notices {
+            let incoming = crate::notify::Incoming {
+                rid: if call.rid.starts_with(crate::call_ring::TEAMS_RING_PREFIX) { String::new() } else { call.rid },
+                id: call.message_id,
+                author: call.caller_name.unwrap_or_default(),
+                direct: true,
+                body: Some(crate::i18n::t("voice_call.missed").to_owned()),
+                ..Default::default()
+            };
+            let _ = self.events.send(SessionEvent::Incoming(Box::new(incoming)));
+        }
+        if changed {
             let _ = self.events.send(SessionEvent::CallRing);
         }
     }
 
-    fn ringing_over(&self, which: impl Fn(&Ringing) -> bool, by: By, reason: &str) {
-        let over = self.teams_ringing.lock().unwrap().take_if(|ringing| which(ringing));
-        if let Some(Ringing { record, .. }) = over {
-            record.end(by, reason, None);
-        }
+    fn ringing_over(&self, id: &str, by: By, reason: &str) {
+        self.teams_ringing.lock().unwrap().retain(|_, ringing| {
+            if ringing.call_id != id {
+                return true;
+            }
+            ringing.record.end(by, reason, None);
+            false
+        });
+        self.teams_answerable.lock().unwrap().retain(|_, (message, ..)| message != id);
     }
 
     /// Declines a ringing call. kChat: its conference's `decline`. Rocket.Chat:
     /// `video-conference.cancel`, which only its licensed direct calls accept.
     /// Teams: the `reject` link its ring carried.
     pub async fn decline_call(&self, call_id: &str) -> Result<(), RestError> {
-        self.ringing_over(|ringing| ringing.rid == call_id, By::User, "declined");
-        let decline =
-            self.rings.lock().unwrap().current().filter(|c| c.call_id == call_id).and_then(|c| c.decline.clone());
-        self.dismiss_call();
-        self.teams_answerable.lock().unwrap().remove(call_id);
+        let call = self.incoming_call().filter(|c| c.call_id == call_id);
+        if let Some(call) = &call {
+            self.ringing_over(&call.message_id, By::User, "declined");
+            self.finish_ring(&call.message_id, false);
+        }
+        let decline = call.and_then(|c| c.decline);
         if call_id.starts_with(mattermost::translate::PLUGIN_CALL) {
             return Ok(());
         }
@@ -3131,7 +3154,13 @@ impl Session {
                 let rid = ring.thread.clone().or_else(|| {
                     (!ring.multi_party).then(|| crate::teams::translate::one_on_one_id(me, &ring.caller_mri)).flatten()
                 });
-                let rid = rid.unwrap_or_else(|| format!("{}{}", crate::call_ring::TEAMS_RING_PREFIX, ring.call_id));
+                let mut rings = self.rings.lock().unwrap();
+                let rid = rid
+                    .filter(|rid| {
+                        !self.teams_ringing.lock().unwrap().contains_key(rid)
+                            && !self.teams_answerable.lock().unwrap().contains_key(rid)
+                    })
+                    .unwrap_or_else(|| format!("{}{}", crate::call_ring::TEAMS_RING_PREFIX, ring.call_id));
                 let answerable = ring.answer.is_some();
                 let decline_only = !answerable && !self.teams_call_possible(&rid);
                 let mut name = ring.caller_name.as_deref().unwrap_or_default().trim().to_owned();
@@ -3155,7 +3184,9 @@ impl Session {
                     until: chrono::Utc::now().timestamp_millis() + TEAMS_RING_MS,
                     decline: ring.reject,
                 };
-                if !self.rings.lock().unwrap().ring(call.clone()) {
+                use crate::call_ring::RingStatus;
+                let status = rings.ring(call.clone());
+                if status == RingStatus::Duplicate {
                     return;
                 }
                 let record = CallRecord::begin(Direction::Incoming);
@@ -3166,42 +3197,36 @@ impl Session {
                         Fact::Word(if answerable { "can be answered here" } else { "cannot be answered here" }),
                     ],
                 );
-                *self.teams_ringing.lock().unwrap() =
-                    Some(Ringing { rid: call.rid.clone(), call_id: call.message_id.clone(), record });
+                self.teams_ringing
+                    .lock()
+                    .unwrap()
+                    .insert(call.rid.clone(), Ringing { call_id: call.message_id.clone(), record });
                 if let Some(answer) = ring.answer {
                     self.teams_answerable
                         .lock()
                         .unwrap()
                         .insert(call.rid.clone(), (call.message_id.clone(), call.caller_id.clone(), answer));
                 }
-                let _ = self.events.send(SessionEvent::CallRing);
+                drop(rings);
+                if status == RingStatus::Showing {
+                    let _ = self.events.send(SessionEvent::CallRing);
+                }
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
                     let Some(s) = weak.upgrade() else { return };
-                    s.teams_answerable.lock().unwrap().retain(|_, (id, ..)| *id != call.message_id);
-                    s.ringing_over(|ringing| ringing.call_id == call.message_id, By::App, "no_answer");
-                    if s.rings.lock().unwrap().stop_if(|c| c.message_id == call.message_id) {
-                        let _ = s.events.send(SessionEvent::CallRing);
-                    }
+                    s.ringing_over(&call.message_id, By::App, "no_answer");
+                    s.finish_ring(&call.message_id, true);
                 });
                 let mut tasks = self.tasks.lock().unwrap();
                 tasks.retain(|t| !t.is_finished());
                 tasks.push(expiry);
             }
-            Some(CallPush::Moved { call_id }) => {
+            Some(CallPush::Moved { call_id, answered_elsewhere }) => {
                 let _ = self.teams_call_pushes.send((tokio::time::Instant::now(), envelope.clone()));
-                let over = |ringing: &Ringing| call_id.as_ref().is_none_or(|id| &ringing.call_id == id);
-                self.ringing_over(over, By::Teams, "stopped ringing");
-                let stopped = if let Some(over) = &call_id {
-                    self.teams_answerable.lock().unwrap().retain(|_, (id, ..)| id != over);
-                    self.rings.lock().unwrap().over(over)
-                } else {
-                    self.teams_answerable.lock().unwrap().clear();
-                    self.rings.lock().unwrap().stop_if(|_| true)
-                };
-                if stopped {
-                    let _ = self.events.send(SessionEvent::CallRing);
+                if let Some(id) = call_id.or_else(|| self.incoming_call().map(|call| call.message_id)) {
+                    self.ringing_over(&id, By::Teams, "stopped ringing");
+                    self.finish_ring(&id, !answered_elsewhere);
                 }
             }
             None => {}
@@ -3837,41 +3862,85 @@ mod tests {
         session.shutdown();
     }
 
-    #[tokio::test]
-    async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
+    fn pushed(body: Value) -> Value {
+        json!({"id": 1, "body": body.to_string()})
+    }
+
+    fn invite(session: &Session, id: &str) -> Value {
+        use base64::Engine;
+        let gp = json!({
+            "callNotification": {
+                "from": {"id": "8:orgid:00000000-0000-4000-8000-0000000000bb", "displayName": id},
+                "to": {"id": session.info.user_id, "participantId": "rung"},
+                "links": {"attach": format!("https://x/{id}/attach"), "reject": format!("https://x/{id}/reject")}
+            },
+            "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false},
+            "debugContent": {"callId": id}
+        });
+        pushed(json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())}))
+    }
+
+    fn moved(evt: i64, id: &str) -> Value {
         use base64::Engine;
         use std::io::Write;
+        let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
+        pushed(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
+    }
+
+    #[tokio::test]
+    async fn teams_waiting_invitation_keeps_its_links_and_only_a_missed_one_notifies() {
         let (session, _dir, _silent) = teams_session().await;
-        let push = |body: Value| json!({"id": 1, "body": body.to_string()});
-        let invite = |id: &str| {
-            let gp = json!({
-                "callNotification": {
-                    "from": {"id": "8:orgid:caller"},
-                    "to": {"id": session.info.user_id, "participantId": "rung"},
-                    "links": {"attach": "https://x/attach"}
-                },
-                "conversationInvitation": {"conversationController": "https://x/conv/1", "isMultiParty": false},
-                "debugContent": {"callId": id}
-            });
-            push(json!({"evt": 107, "gp": base64::engine::general_purpose::STANDARD.encode(gp.to_string())}))
-        };
-        let moved = |evt: i64, id: &str| {
-            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-            zip.write_all(json!({"correlationId": id}).to_string().as_bytes()).unwrap();
-            push(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
-        };
-        session.teams_call(&invite("one"));
+        let mut events = session.events();
+        session.teams_call(&invite(&session, "one"));
+        let first = session.incoming_call().unwrap();
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        session.teams_call(&invite(&session, "two"));
+        session.teams_call(&invite(&session, "two"));
+        session.teams_call(&invite(&session, "three"));
+        session.teams_call(&invite(&session, "four"));
+        session.teams_call(&moved(115, "three"));
+        assert!(events.try_recv().is_err());
+        session.teams_call(&moved(116, "four"));
+        session.teams_call(&moved(116, "four"));
+        let SessionEvent::Incoming(missed) = events.try_recv().unwrap() else { panic!("missing notice") };
+        assert_eq!(missed.author, "four");
+        assert_eq!(missed.body.as_deref(), Some(crate::i18n::t("voice_call.missed")));
+        assert!(events.try_recv().is_err());
+        assert_eq!(session.incoming_call().unwrap(), first);
+        assert_eq!(session.teams_answerable.lock().unwrap()[&first.rid].2.attach, "https://x/one/attach");
+        session.teams_call(&moved(116, "one"));
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        let next = session.incoming_call().unwrap();
+        assert_eq!(next.message_id, "two");
+        assert_ne!(first.rid, next.rid);
+        assert_eq!(next.decline.as_deref(), Some("https://x/two/reject"));
+        assert_eq!(session.teams_answerable.lock().unwrap()[&next.rid].2.attach, "https://x/two/attach");
+        session.finish_ring("one", false);
+        assert_eq!(session.incoming_call().unwrap(), next);
+        let _ = session.decline_call(&next.call_id).await;
+        assert!(session.incoming_call().is_none());
+        assert!(session.teams_answerable.lock().unwrap().is_empty());
+        assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));
+        assert!(events.try_recv().is_err());
+        session.shutdown();
+    }
+
+    #[tokio::test]
+    async fn teams_does_not_ring_again_after_pickup_elsewhere_or_a_late_invite() {
+        let (session, _dir, _silent) = teams_session().await;
+        session.teams_call(&invite(&session, "one"));
         let room = session.incoming_call().unwrap().rid;
         assert!(session.teams_call_answerable(&room));
         session.teams_call(&moved(116, "two"));
         assert!(session.incoming_call().is_some());
         session.teams_call(&moved(115, "one"));
         assert!(session.incoming_call().is_none());
-        session.teams_call(&invite("one"));
-        session.teams_call(&invite("two"));
+        session.teams_call(&invite(&session, "one"));
+        session.teams_call(&invite(&session, "two"));
         assert!(session.incoming_call().is_none());
         assert!(!session.teams_call_answerable(&room));
-        session.teams_call(&invite("three"));
+        session.teams_call(&invite(&session, "three"));
         assert_eq!(session.incoming_call().unwrap().message_id, "three");
         session.shutdown();
     }

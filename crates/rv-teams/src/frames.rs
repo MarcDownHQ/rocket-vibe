@@ -146,7 +146,7 @@ pub fn presence_push(envelope: &Value) -> Option<Value> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallPush {
     Ring(Box<Ring>),
-    Moved { call_id: Option<String> },
+    Moved { call_id: Option<String>, answered_elsewhere: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,7 +220,7 @@ pub fn call_push(envelope: &Value) -> Option<CallPush> {
         }
         JOINED_ELSEWHERE | CONVERSATION_OVER => {
             let call_id = pushed_cp(&body).and_then(|cp| text(&cp, "/correlationId"));
-            Some(CallPush::Moved { call_id })
+            Some(CallPush::Moved { call_id, answered_elsewhere: evt == JOINED_ELSEWHERE })
         }
         _ => None,
     }
@@ -392,7 +392,7 @@ mod tests {
         assert!(presence_push(&json!({"id": 1, "url": "/x/unifiedPresenceService", "body": presence})).is_some());
         assert_eq!(
             call_push(&json!({"id": 1, "body": zipped(json!({"evt": 116}))})),
-            Some(CallPush::Moved { call_id: None })
+            Some(CallPush::Moved { call_id: None, answered_elsewhere: false })
         );
     }
 
@@ -489,10 +489,13 @@ mod tests {
         for evt in [115, 116] {
             assert_eq!(
                 call_push(&push(json!({"evt": evt, "cp": encoded}))),
-                Some(CallPush::Moved { call_id: Some("589ac9cc".into()) })
+                Some(CallPush::Moved { call_id: Some("589ac9cc".into()), answered_elsewhere: evt == 115 })
             );
         }
-        assert_eq!(call_push(&push(json!({"evt": 116, "cp": "not gzip"}))), Some(CallPush::Moved { call_id: None }));
+        assert_eq!(
+            call_push(&push(json!({"evt": 116, "cp": "not gzip"}))),
+            Some(CallPush::Moved { call_id: None, answered_elsewhere: false })
+        );
         assert_eq!(conversation_over(&push(json!({"evt": 116, "cp": encoded}))).as_deref(), Some("https://x/conv/1"));
         assert_eq!(conversation_over(&push(json!({"evt": 115, "cp": encoded}))), None);
         assert_eq!(call_push(&push(json!({"evt": 1}))), None);
