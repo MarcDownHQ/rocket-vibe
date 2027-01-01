@@ -188,7 +188,7 @@ impl PcmVideo {
                 Source::Camera => video::camera(fake, frames, identity, internal),
                 Source::Screen => {
                     let quality = quality.unwrap_or(ScreenQuality::DEFAULT).clamped();
-                    video::screen(fake, chosen, quality, frames, identity, internal)
+                    video::screen(fake, chosen, quality, false, frames, identity, internal)
                 }
             };
             capture.tap(self.pictures.clone());

@@ -274,6 +274,14 @@ can withdraw a screen before the next offer arrives. Group subscriptions
 track the presenter and media kind as well as the source ID. A terminated
 video reader can be replaced when a stream ID returns.
 
+Teams screen senders request WebRTC's maintain-resolution preference. Desktop
+applies the quality budget even before the first server limit. Android bounds
+each new capture size to 8160 blocks of 16 × 16 and updates the same projection
+when its content changes size. The desktop receiver paces display against a
+running deadline so arrival jitter does not halve the frame rate. With the
+synthetic video source, `screen:2` sends motion at 1080p and `window:3` changes
+text every five seconds and resizes to 1920 × 800 on the third page.
+
 **Jitsi, desktop audio: built and checked live (2026-11-02).**
 - `crates/rv-call` (own workspace, like the provider crates; CI in `providers.yml`): the `CallSignaling`
   trait (`next_event`, `answer`, `local_candidate`, `set_muted`, `leave`, `local_id`) and the Jitsi

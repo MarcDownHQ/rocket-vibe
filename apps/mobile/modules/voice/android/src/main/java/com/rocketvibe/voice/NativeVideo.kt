@@ -1,8 +1,13 @@
 package com.rocketvibe.voice
 
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import livekit.org.webrtc.Camera2Enumerator
 import livekit.org.webrtc.CapturerObserver
 import livekit.org.webrtc.EglBase
@@ -108,7 +113,11 @@ internal class LocalCapture private constructor(
   override fun addSink(sink: VideoSink) { sinks.add(sink) }
   override fun removeSink(sink: VideoSink) { sinks.remove(sink) }
 
+  private var stopResize: (() -> Unit)? = null
+
   fun stop() {
+    stopResize?.invoke()
+    stopResize = null
     target = null
     helper.handler.removeCallbacks(repeat)
     runCatching { capturer.stopCapture() }
@@ -143,12 +152,40 @@ internal class LocalCapture private constructor(
       return start(app, "camera", capturer, 1280, 720, 30)
     }
 
-    /** The screen, from the user's MediaProjection consent; [onPicture] once it gave a picture, [onStop] when Android ends the projection. */
-    fun screen(app: Context, consent: Intent, width: Int, height: Int, fps: Int, onPicture: () -> Unit, onStop: () -> Unit): LocalCapture? {
-      val capturer = ScreenCapturerAndroid(consent, object : MediaProjection.Callback() {
-        override fun onStop() = onStop()
+    /** The screen, from the user's MediaProjection consent; [onPicture] once it gave a picture, [ended] when Android ends the projection. */
+    fun screen(app: Context, consent: Intent, lines: Int, fps: Int, external: Boolean, onPicture: () -> Unit, ended: (LocalCapture) -> Unit): LocalCapture? {
+      fun display() = app.resources.displayMetrics.let { screenSize(it.widthPixels, it.heightPixels, lines, external) }
+      val main = Handler(Looper.getMainLooper())
+      var size = display()
+      var active = true
+      lateinit var capturer: ScreenCapturerAndroid
+      lateinit var capture: LocalCapture
+      fun resize(next: ScreenSize) {
+        if (!active || size == next) return
+        try {
+          capturer.changeCaptureFormat(next.width, next.height, fps)
+          size = next
+        } catch (_: RuntimeException) {
+          ended(capture)
+        }
+      }
+      capturer = ScreenCapturerAndroid(consent, object : MediaProjection.Callback() {
+        override fun onStop() { main.post { if (active) ended(capture) } }
+        override fun onCapturedContentResize(width: Int, height: Int) {
+          if (width > 0 && height > 0) main.post { resize(screenSize(width, height, lines, external)) }
+        }
       })
-      return start(app, "screen", capturer, width, height, fps, onPicture)
+      capture = start(app, "screen", capturer, size.width, size.height, fps, onPicture) ?: run { active = false; return null }
+      val changes = object : ComponentCallbacks {
+        override fun onConfigurationChanged(config: Configuration) = resize(display())
+        override fun onLowMemory() = Unit
+      }
+      if (Build.VERSION.SDK_INT < 34) app.registerComponentCallbacks(changes)
+      capture.stopResize = {
+        active = false
+        if (Build.VERSION.SDK_INT < 34) app.unregisterComponentCallbacks(changes)
+      }
+      return capture
     }
   }
 }

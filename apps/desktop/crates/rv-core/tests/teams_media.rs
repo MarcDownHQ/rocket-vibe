@@ -1,6 +1,6 @@
 use aws_lc_rs::hmac;
 use rv_core::call_record::{CallRecord, Direction};
-use rv_core::voice::{VideoSource, VoiceController};
+use rv_core::voice::{LOCAL_PREVIEW, VideoFrame, VideoSource, VoiceController};
 use rv_teams::sdp::{self, Layout, Sending};
 use rv_voice_protocol::{IceServerSpec, RemoteMember, RemoteVideo};
 use std::net::{SocketAddr, SocketAddrV4};
@@ -374,6 +374,94 @@ async fn a_shared_screen_keeps_to_what_is_asked_of_it() {
     here.voice.screen_wanted(None, None, None, true).await;
     until("whole again", &|width| width == full).await;
     tokio::join!(here.voice.disconnect(), server.voice.disconnect());
+}
+
+async fn share_pattern(source: &str) -> (Peer, Peer) {
+    let mut here = Peer::new("here");
+    let mut receiver = Peer::new("receiver");
+    here.voice.connect_external("call", here.id, None, 0, false, vec![]).await.unwrap();
+    receiver.voice.connect_external_answering("call", receiver.id, vec![]).await.unwrap();
+    let local = here.voice.local_offer().await.expect("initial offer");
+    here.negotiate(&mut receiver, &local).await;
+    let mut offers = here.voice.local_offers();
+    offers.mark_unchanged();
+    here.voice.start_screen_share(Some(source.into()), None).await;
+    timeout(Duration::from_secs(10), offers.changed()).await.unwrap().unwrap();
+    let offer = offers.borrow().clone().unwrap();
+    here.negotiate(&mut receiver, &offer.sdp).await;
+    (here, receiver)
+}
+
+fn page_error(original: &VideoFrame, shown: &VideoFrame) -> f64 {
+    if (original.width, original.height) != (shown.width, shown.height) {
+        return f64::INFINITY;
+    }
+    let mut count = [0; 2];
+    let mut error = [0; 2];
+    for (&a, &b) in original.pixels.iter().zip(shown.pixels.iter()).step_by(4 * 101) {
+        let ink = usize::from(a.abs_diff(original.pixels[0]) > 128);
+        count[ink] += 1;
+        error[ink] += u32::from(a.abs_diff(b));
+    }
+    assert!(count[0] > 1000 && count[1] > 1000, "missing text or background");
+    let mean = |i: usize| f64::from(error[i]) / f64::from(count[i]);
+    mean(0).max(mean(1))
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn shared_text_survives_page_changes_and_a_window_resize() {
+    let (here, receiver) = share_pattern("window:3").await;
+    for (height, dark) in [(1080, false), (1080, true), (800, false)] {
+        let original = timeout(Duration::from_secs(7), async {
+            loop {
+                if let Some(frame) = here.voice.frame(LOCAL_PREVIEW, VideoSource::Screen)
+                    && (frame.width, frame.height) == (1920, height)
+                    && (frame.pixels[0] < 128) == dark
+                {
+                    return frame;
+                }
+                sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .expect("the page changed at the source");
+        let start = Instant::now();
+        let mut last = None;
+        timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(frame) = receiver.voice.frame(here.id, VideoSource::Screen) {
+                    let error = page_error(&original, &frame);
+                    if error < 24.0 {
+                        eprintln!("1920x{height}, pixel error {error:.1} after {:?}", start.elapsed());
+                        break;
+                    }
+                    last = Some((frame, error));
+                }
+                sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("text not sharp: {last:?}"));
+    }
+    tokio::join!(here.voice.disconnect(), receiver.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn a_moving_screen_reaches_the_viewer_at_full_size_and_rate() {
+    let (here, receiver) = share_pattern("screen:2").await;
+    let shown = || receiver.voice.frame(here.id, VideoSource::Screen).expect("motion");
+    sleep(Duration::from_secs(3)).await;
+    let first = shown();
+    assert_eq!((first.width, first.height), (1920, 1080));
+    sleep(Duration::from_secs(3)).await;
+    let last = shown();
+    assert_eq!((last.width, last.height), (1920, 1080));
+    assert_ne!(first.pixels[0..1024], last.pixels[0..1024]);
+    eprintln!("received {} pictures in three seconds", last.serial - first.serial);
+    assert!(last.serial - first.serial >= 42, "{first:?} to {last:?}");
+    tokio::join!(here.voice.disconnect(), receiver.voice.disconnect());
 }
 
 /// A TURN server that gives every allocation the relayed address 198.51.100.7,

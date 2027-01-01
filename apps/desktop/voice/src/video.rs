@@ -264,12 +264,13 @@ impl Drop for Watched {
 async fn watch(track: RtcVideoTrack, screening: Arc<Screening>) {
     use futures_util::StreamExt;
     let mut stream = NativeVideoStream::new(track);
-    let mut last: Option<Instant> = None;
+    let mut next = Instant::now();
     while let Some(frame) = stream.next().await {
-        if last.is_some_and(|at| at.elapsed() < FRAME_INTERVAL) {
+        let now = Instant::now();
+        if now < next {
             continue;
         }
-        last = Some(Instant::now());
+        next = (next + FRAME_INTERVAL).max(now + FRAME_INTERVAL / 2);
         let buffer = frame.buffer.to_i420();
         screening.show(&buffer);
     }
@@ -360,18 +361,22 @@ fn start(
     kind: Source,
     fake: bool,
     chosen: Option<String>,
-    quality: ScreenQuality,
+    (quality, external): (ScreenQuality, bool),
     frames: Option<Arc<Frames>>,
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
     let stop = Arc::new(AtomicBool::new(false));
     // A screen's width follows its height; a very wide one is capped at twice 16:9.
-    let screen_fit = (quality.height * 32 / 9, quality.height);
+    let screen_fit = if external {
+        (SCREEN_FIT.0, quality.height.min(SCREEN_FIT.1))
+    } else {
+        (quality.height * 32 / 9, quality.height)
+    };
     let (resolution, screencast, fit, interval) = match kind {
         Source::Camera => (VideoResolution { width: 1280, height: 720 }, false, PUBLISH_FIT, FRAME_INTERVAL),
         Source::Screen => (
-            VideoResolution { width: quality.height * 16 / 9, height: quality.height },
+            VideoResolution { width: screen_fit.1 * 16 / 9, height: screen_fit.1 },
             true,
             screen_fit,
             Duration::from_millis(1000 / quality.fps.max(1) as u64),
@@ -398,7 +403,7 @@ fn start(
         (Source::Screen, true) if !fake_sources().iter().any(|s| Some(&s.id) == chosen.as_ref()) => {
             sink.fail(SCREEN_UNCHOSEN);
         }
-        (_, true) => pattern(sink),
+        (_, true) => pattern(sink, chosen.as_deref()),
         (Source::Camera, false) => camera::run(sink),
         (Source::Screen, false) => desktop(sink, chosen),
     });
@@ -411,7 +416,7 @@ pub fn camera(
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
-    start(Source::Camera, fake, None, ScreenQuality::DEFAULT, frames, identity, internal)
+    start(Source::Camera, fake, None, (ScreenQuality::DEFAULT, false), frames, identity, internal)
 }
 
 /// `chosen`: an id from [`list_screens`]. None is the portal's picker on
@@ -420,11 +425,12 @@ pub fn screen(
     fake: bool,
     chosen: Option<String>,
     quality: ScreenQuality,
+    external: bool,
     frames: Option<Arc<Frames>>,
     identity: String,
     internal: UnboundedSender<Internal>,
 ) -> Capture {
-    start(Source::Screen, fake, chosen, quality, frames, identity, internal)
+    start(Source::Screen, fake, chosen, (quality, external), frames, identity, internal)
 }
 
 /// Wayland: the portal is the picker, and lists nothing beforehand.
@@ -478,6 +484,8 @@ fn fake_sources() -> Vec<ScreenSource> {
     vec![
         ScreenSource { id: "screen:0".into(), kind: ScreenKind::Screen, title: String::new() },
         ScreenSource { id: "window:1".into(), kind: ScreenKind::Window, title: "Test window".into() },
+        ScreenSource { id: "screen:2".into(), kind: ScreenKind::Screen, title: "1080p motion".into() },
+        ScreenSource { id: "window:3".into(), kind: ScreenKind::Window, title: "Text and resize".into() },
     ]
 }
 
@@ -554,31 +562,74 @@ pub fn window_process(_id: &str) -> Option<u32> {
     None
 }
 
-/// A moving gradient, 15 frames a second, for tests without devices.
-fn pattern(mut sink: Sink) {
-    let (width, height) = if sink.kind == Source::Camera { (640, 480) } else { (1280, 720) };
-    let ready = if sink.kind == Source::Camera { Internal::CameraReady } else { Internal::ScreenReady };
-    let _ = sink.internal.send(ready);
-    let mut tick = 0u32;
+fn text_page(width: u32, height: u32, dark: bool) -> I420Buffer {
+    let mut buffer = I420Buffer::new(width, height);
+    let stride = buffer.strides().0 as usize;
+    let (y, u, v) = buffer.data_mut();
+    let (paper, ink) = if dark { (24, 228) } else { (228, 24) };
+    y.fill(paper);
+    u.fill(128);
+    v.fill(128);
+    let letters = if dark { "TEXT TEST   " } else { "SHARE HERE  " };
+    for top in (12..(height as usize).saturating_sub(13)).step_by(18) {
+        for (left, letter) in (12..(width as usize).saturating_sub(8)).step_by(8).zip(letters.chars().cycle()) {
+            let glyph = match letter {
+                'A' => [14, 17, 17, 31, 17, 17, 17],
+                'E' => [31, 16, 16, 30, 16, 16, 31],
+                'H' => [17, 17, 17, 31, 17, 17, 17],
+                'R' => [30, 17, 17, 30, 20, 18, 17],
+                'S' => [15, 16, 16, 14, 1, 1, 30],
+                'T' => [31, 4, 4, 4, 4, 4, 4],
+                'X' => [17, 17, 10, 4, 10, 17, 17],
+                _ => continue,
+            };
+            for row in 0..10 {
+                for col in 0..5 {
+                    if glyph[row * 7 / 10] & (16 >> col) != 0 {
+                        y[(top + row) * stride + left + col] = ink;
+                    }
+                }
+            }
+        }
+    }
+    buffer
+}
+
+fn pattern(mut sink: Sink, chosen: Option<&str>) {
+    let camera = sink.kind == Source::Camera;
+    let _ = sink.internal.send(if camera { Internal::CameraReady } else { Internal::ScreenReady });
+    let started = Instant::now();
+    let mut page = None;
+    let mut tick = 0usize;
     while !sink.stopped() {
-        let mut buffer = I420Buffer::new(width, height);
-        let (sy, su, sv) = buffer.strides();
-        let (y, u, v) = buffer.data_mut();
-        for row in 0..height {
-            for col in 0..width {
-                y[(row * sy + col) as usize] = ((col + row + tick * 4) % 256) as u8;
+        let began = Instant::now();
+        let change = started.elapsed().as_secs() / 5;
+        let (width, height) = match chosen {
+            _ if camera => (640, 480),
+            Some("window:3") if change % 3 == 2 => fitted(1920, 800, sink.fit),
+            Some("screen:2" | "window:3") => fitted(1920, 1080, sink.fit),
+            _ => (1280, 720),
+        };
+        if chosen == Some("window:3") {
+            if page.as_ref().is_none_or(|(number, _)| *number != change) {
+                page = Some((change, text_page(width, height, change % 2 == 1)));
             }
-        }
-        let tint = if sink.kind == Source::Camera { (90, 200) } else { (200, 90) };
-        for row in 0..height / 2 {
-            for col in 0..width / 2 {
-                u[(row * su + col) as usize] = tint.0;
-                v[(row * sv + col) as usize] = tint.1;
+            sink.push(copy_i420(&page.as_ref().unwrap().1));
+        } else {
+            let mut buffer = I420Buffer::new(width, height);
+            let stride = buffer.strides().0 as usize;
+            let (y, u, v) = buffer.data_mut();
+            let ramp: Vec<u8> = (0..width + 256).map(|x| x as u8).collect();
+            for (row, line) in y.chunks_exact_mut(stride).enumerate() {
+                let start = (row + tick * 4) % 256;
+                line[..width as usize].copy_from_slice(&ramp[start..start + width as usize]);
             }
+            u.fill(if camera { 90 } else { 200 });
+            v.fill(if camera { 200 } else { 90 });
+            sink.push(buffer);
         }
-        sink.push(buffer);
         tick = tick.wrapping_add(1);
-        std::thread::sleep(FRAME_INTERVAL);
+        std::thread::sleep(sink.interval.saturating_sub(began.elapsed()));
     }
 }
 
@@ -786,7 +837,7 @@ mod tests {
             let (internal, mut news) = tokio::sync::mpsc::unbounded_channel();
             let (pictures, captured) = std::sync::mpsc::sync_channel(8);
             let chosen = chosen.map(str::to_owned);
-            let capture = screen(true, chosen, ScreenQuality::DEFAULT, None, "me".into(), internal);
+            let capture = screen(true, chosen, ScreenQuality::DEFAULT, true, None, "me".into(), internal);
             capture.tap(pictures);
             let first = news.blocking_recv().unwrap();
             (first, captured.recv_timeout(Duration::from_millis(500)).is_ok())
