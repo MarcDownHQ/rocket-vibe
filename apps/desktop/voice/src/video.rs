@@ -403,7 +403,7 @@ fn start(
         (Source::Screen, true) if !fake_sources().iter().any(|s| Some(&s.id) == chosen.as_ref()) => {
             sink.fail(SCREEN_UNCHOSEN);
         }
-        (_, true) => pattern(sink),
+        (_, true) => pattern(sink, chosen.as_deref()),
         (Source::Camera, false) => camera::run(sink),
         (Source::Screen, false) => desktop(sink, chosen),
     });
@@ -484,6 +484,8 @@ fn fake_sources() -> Vec<ScreenSource> {
     vec![
         ScreenSource { id: "screen:0".into(), kind: ScreenKind::Screen, title: String::new() },
         ScreenSource { id: "window:1".into(), kind: ScreenKind::Window, title: "Test window".into() },
+        ScreenSource { id: "screen:2".into(), kind: ScreenKind::Screen, title: "1080p motion".into() },
+        ScreenSource { id: "window:3".into(), kind: ScreenKind::Window, title: "Text and resize".into() },
     ]
 }
 
@@ -560,31 +562,74 @@ pub fn window_process(_id: &str) -> Option<u32> {
     None
 }
 
-/// A moving gradient, 15 frames a second, for tests without devices.
-fn pattern(mut sink: Sink) {
-    let (width, height) = if sink.kind == Source::Camera { (640, 480) } else { (1280, 720) };
-    let ready = if sink.kind == Source::Camera { Internal::CameraReady } else { Internal::ScreenReady };
-    let _ = sink.internal.send(ready);
-    let mut tick = 0u32;
+fn text_page(width: u32, height: u32, dark: bool) -> I420Buffer {
+    let mut buffer = I420Buffer::new(width, height);
+    let stride = buffer.strides().0 as usize;
+    let (y, u, v) = buffer.data_mut();
+    let (paper, ink) = if dark { (24, 228) } else { (228, 24) };
+    y.fill(paper);
+    u.fill(128);
+    v.fill(128);
+    let letters = if dark { "TEXT TEST   " } else { "SHARE HERE  " };
+    for top in (12..(height as usize).saturating_sub(13)).step_by(18) {
+        for (left, letter) in (12..(width as usize).saturating_sub(8)).step_by(8).zip(letters.chars().cycle()) {
+            let glyph = match letter {
+                'A' => [14, 17, 17, 31, 17, 17, 17],
+                'E' => [31, 16, 16, 30, 16, 16, 31],
+                'H' => [17, 17, 17, 31, 17, 17, 17],
+                'R' => [30, 17, 17, 30, 20, 18, 17],
+                'S' => [15, 16, 16, 14, 1, 1, 30],
+                'T' => [31, 4, 4, 4, 4, 4, 4],
+                'X' => [17, 17, 10, 4, 10, 17, 17],
+                _ => continue,
+            };
+            for row in 0..10 {
+                for col in 0..5 {
+                    if glyph[row * 7 / 10] & (16 >> col) != 0 {
+                        y[(top + row) * stride + left + col] = ink;
+                    }
+                }
+            }
+        }
+    }
+    buffer
+}
+
+fn pattern(mut sink: Sink, chosen: Option<&str>) {
+    let camera = sink.kind == Source::Camera;
+    let _ = sink.internal.send(if camera { Internal::CameraReady } else { Internal::ScreenReady });
+    let started = Instant::now();
+    let mut page = None;
+    let mut tick = 0usize;
     while !sink.stopped() {
-        let mut buffer = I420Buffer::new(width, height);
-        let (sy, su, sv) = buffer.strides();
-        let (y, u, v) = buffer.data_mut();
-        for row in 0..height {
-            for col in 0..width {
-                y[(row * sy + col) as usize] = ((col + row + tick * 4) % 256) as u8;
+        let began = Instant::now();
+        let change = started.elapsed().as_secs() / 5;
+        let (width, height) = match chosen {
+            _ if camera => (640, 480),
+            Some("window:3") if change % 3 == 2 => fitted(1920, 800, sink.fit),
+            Some("screen:2" | "window:3") => fitted(1920, 1080, sink.fit),
+            _ => (1280, 720),
+        };
+        if chosen == Some("window:3") {
+            if page.as_ref().is_none_or(|(number, _)| *number != change) {
+                page = Some((change, text_page(width, height, change % 2 == 1)));
             }
-        }
-        let tint = if sink.kind == Source::Camera { (90, 200) } else { (200, 90) };
-        for row in 0..height / 2 {
-            for col in 0..width / 2 {
-                u[(row * su + col) as usize] = tint.0;
-                v[(row * sv + col) as usize] = tint.1;
+            sink.push(copy_i420(&page.as_ref().unwrap().1));
+        } else {
+            let mut buffer = I420Buffer::new(width, height);
+            let stride = buffer.strides().0 as usize;
+            let (y, u, v) = buffer.data_mut();
+            let ramp: Vec<u8> = (0..width + 256).map(|x| x as u8).collect();
+            for (row, line) in y.chunks_exact_mut(stride).enumerate() {
+                let start = (row + tick * 4) % 256;
+                line[..width as usize].copy_from_slice(&ramp[start..start + width as usize]);
             }
+            u.fill(if camera { 90 } else { 200 });
+            v.fill(if camera { 200 } else { 90 });
+            sink.push(buffer);
         }
-        sink.push(buffer);
         tick = tick.wrapping_add(1);
-        std::thread::sleep(FRAME_INTERVAL);
+        std::thread::sleep(sink.interval.saturating_sub(began.elapsed()));
     }
 }
 
