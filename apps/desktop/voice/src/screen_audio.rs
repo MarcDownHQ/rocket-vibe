@@ -21,7 +21,7 @@ use livekit::webrtc::audio_source::AudioSourceOptions;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 const RATE: u32 = 48_000;
@@ -64,7 +64,17 @@ pub fn start(fake: bool, with_call: bool, only: Option<u32>) -> Option<ScreenAud
     let (pusher_stop, pusher_source) = (stop.clone(), source.clone());
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || push(&pusher_stop, &pusher_source, &runtime, &received));
-    let capture_stop = stop.clone();
+    capture(stop.clone(), fake, with_call, only, move |chunk| samples.send(chunk).is_ok());
+    Some(ScreenAudio { stop, source })
+}
+
+fn capture(
+    capture_stop: Arc<AtomicBool>,
+    fake: bool,
+    with_call: bool,
+    only: Option<u32>,
+    samples: impl Fn(Vec<i16>) -> bool + Send + 'static,
+) {
     std::thread::spawn(move || {
         if fake {
             tone(&capture_stop, &samples);
@@ -72,7 +82,6 @@ pub fn start(fake: bool, with_call: bool, only: Option<u32>) -> Option<ScreenAud
             eprintln!("rv-voice: screen audio unavailable: {error}");
         }
     });
-    Some(ScreenAudio { stop, source })
 }
 
 /// 10 ms frames to LiveKit, paced in real time by `capture_frame`.
@@ -106,7 +115,7 @@ fn push(
     }
 }
 
-fn tone(stop: &AtomicBool, samples: &Sender<Vec<i16>>) {
+fn tone(stop: &AtomicBool, samples: &dyn Fn(Vec<i16>) -> bool) {
     let step = 2.0 * std::f32::consts::PI * 660.0 / RATE as f32;
     let mut phase = 0f32;
     while !stop.load(Ordering::SeqCst) {
@@ -116,7 +125,7 @@ fn tone(stop: &AtomicBool, samples: &Sender<Vec<i16>>) {
             chunk.extend([value, value]);
             phase = (phase + step) % (2.0 * std::f32::consts::PI);
         }
-        if samples.send(chunk).is_err() {
+        if !samples(chunk) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -133,7 +142,7 @@ mod capture {
         stop: &AtomicBool,
         with_call: bool,
         only: Option<u32>,
-        samples: &Sender<Vec<i16>>,
+        samples: &dyn Fn(Vec<i16>) -> bool,
     ) -> Result<(), wasapi::WasapiError> {
         let _ = initialize_mta().ok();
         let mut client = if let Some(program) = only {
@@ -164,7 +173,7 @@ mod capture {
             }
             let bytes: Vec<u8> = queue.drain(..whole).collect();
             let chunk = bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
-            if samples.send(chunk).is_err() {
+            if !samples(chunk) {
                 break;
             }
         }
@@ -204,7 +213,7 @@ mod capture {
         stop: &AtomicBool,
         with_call: bool,
         _only: Option<u32>,
-        samples: &Sender<Vec<i16>>,
+        samples: &dyn Fn(Vec<i16>) -> bool,
     ) -> Result<(), String> {
         let program = locate().ok_or("rv-screen-audio not found")?;
         let mut command = Command::new(program);
@@ -239,7 +248,7 @@ mod capture {
                     carry = bytes.pop();
                 }
                 let chunk = bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
-                if samples.send(chunk).is_err() {
+                if !samples(chunk) {
                     break;
                 }
             }
@@ -256,7 +265,7 @@ mod capture {
         _stop: &AtomicBool,
         _with_call: bool,
         _only: Option<u32>,
-        _samples: &Sender<Vec<i16>>,
+        _samples: &dyn Fn(Vec<i16>) -> bool,
     ) -> Result<(), &'static str> {
         Err("no screen sound on this platform")
     }
