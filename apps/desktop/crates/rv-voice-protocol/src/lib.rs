@@ -853,6 +853,7 @@ mod tests {
             (Command::SetInputVolume { volume: 1.5 }, json!({"type":"set_input_volume","volume":1.5})),
             (Command::SetOutputVolume { volume: 0.25 }, json!({"type":"set_output_volume","volume":0.25})),
             (Command::SetNoiseSuppression { enabled: false }, json!({"type":"set_noise_suppression","enabled":false})),
+            (Command::SetScreenSound { enabled: true }, json!({"type":"set_screen_sound","enabled":true})),
             (Command::StopScreenShare, json!({"type":"stop_screen_share"})),
         ];
         for (command, wire) in cases {

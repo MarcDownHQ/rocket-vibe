@@ -1140,6 +1140,37 @@ async fn sharing_is_said_once_a_picture_was_captured_and_teams_took_it() {
     assert!(snapshot.share_label().unwrap().contains("Editor"), "the window is named");
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn computer_sound_needs_consent_on_each_accepted_share() {
+    let (call, placed) = Call::with_bob().await;
+    let mut heard = call.voice.data();
+    call.shares("screen:0").await;
+    call.voice.toggle_screen_sound();
+    assert!(!call.voice.snapshot().screen_sound);
+    call.takes_offer(&placed, 1).await;
+    call.until(|s| s.share() == Share::On).await;
+    assert!(!call.voice.snapshot().screen_sound);
+    assert!(heard.try_recv().is_err());
+    call.voice.toggle_screen_sound();
+    let next = async |heard: &mut broadcast::Receiver<Vec<u8>>| {
+        tokio::time::timeout(Duration::from_secs(3), heard.recv()).await.unwrap().unwrap()
+    };
+    assert_eq!(next(&mut heard).await, b"sound true");
+    let sharing = call.voice.snapshot().screen_sound_action().unwrap();
+    call.voice.set_microphone(false).await;
+    assert_ne!(call.voice.snapshot().screen_sound_action(), Some(sharing));
+    call.voice.set_microphone(true).await;
+    assert_eq!(call.voice.snapshot().screen_sound_action(), Some(sharing));
+    call.voice.stop_screen_share().await;
+    assert_eq!(next(&mut heard).await, b"sound false");
+    assert_eq!(call.voice.snapshot().screen_sound_action(), None);
+    call.takes_offer(&placed, 2).await;
+    call.shared(&placed, 3).await;
+    assert!(!call.voice.snapshot().screen_sound);
+    assert!(heard.try_recv().is_err());
+}
+
 #[tokio::test]
 async fn a_hold_ends_the_share_which_only_a_second_press_starts_again() {
     let (call, placed) = Call::with_bob().await;

@@ -2345,6 +2345,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn computer_sound_follows_microphone_mute_deafen_and_the_current_share() {
+        let mix = audio::Mix::new();
+        let (tap, mut frames) = mpsc::unbounded_channel();
+        mix.set_tap(Some(tap));
+        let (mut sound, _, _) = audio::Audio::start(mix.clone(), true, "", "");
+        let (factory, microphone) = media(&sound);
+        let mut call = Call::new(mix);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (internal, _news) = mpsc::unbounded_channel();
+        let session = External::new("me".into(), false, true, None, 1, true, Vec::new());
+        let pc = open(&factory, Vec::new(), false, tx).unwrap();
+        let mut video = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
+        video.prepare(&pc, &|kind| session.video_stream(kind));
+        video.want(Source::Screen, true, Some("screen:0".into()), None);
+        video.news(Internal::ScreenReady);
+        video.attach(&pc, &factory, &session);
+        assert!(video.sending().screen);
+        call.video = Some(video);
+        let mut command = |cmd| local(Ok(cmd), &mut call, &microphone, &mut sound);
+        let hear = async |frames: &mut mpsc::UnboundedReceiver<Vec<i16>>, program: bool| {
+            while frames.try_recv().is_ok() {}
+            tokio::time::timeout(Duration::from_secs(2), async {
+                let mut observed = 0;
+                while observed < 10 {
+                    let frame = frames.recv().await.unwrap();
+                    let mixed = frame.iter().any(|sample| sample.unsigned_abs() > 12_000);
+                    if !program {
+                        assert!(!mixed, "computer sound reached the microphone without consent");
+                    }
+                    if mixed == program {
+                        observed += 1;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        };
+        hear(&mut frames, false).await;
+        command(Command::SetScreenSound { enabled: true });
+        hear(&mut frames, true).await;
+        command(Command::SetMicrophone { enabled: false });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while frames.try_recv().is_ok() {}
+        assert!(tokio::time::timeout(Duration::from_millis(80), frames.recv()).await.is_err());
+        command(Command::SetMicrophone { enabled: true });
+        hear(&mut frames, true).await;
+        command(Command::SetDeafened { deafened: true });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while frames.try_recv().is_ok() {}
+        assert!(tokio::time::timeout(Duration::from_millis(80), frames.recv()).await.is_err());
+        command(Command::SetDeafened { deafened: false });
+        hear(&mut frames, true).await;
+        command(Command::StopScreenShare);
+        hear(&mut frames, false).await;
+    }
+
+    #[tokio::test]
     async fn a_call_with_video_up_front_offers_its_sections_once_and_swaps_their_tracks() {
         let session = External::new("me".into(), false, true, None, 1, true, Vec::new());
         assert!(session.video_up_front());

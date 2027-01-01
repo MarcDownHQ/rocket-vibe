@@ -332,3 +332,44 @@ mod capture {
         Err("no screen sound on this platform")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn program_sound_is_downmixed_bounded_and_never_wraps() {
+        let program = Program::default();
+        let mut pending = program.pending.lock().unwrap();
+        Program::queue(&mut pending, &vec![1; FRAME_SAMPLES * 6]);
+        assert_eq!(pending.len(), 5 * FRAME_SAMPLES);
+        pending.clear();
+        Program::queue(&mut pending, &[100, 300, i16::MAX, i16::MAX, i16::MIN, i16::MIN]);
+        drop(pending);
+        let mut mic = [20, 200, -200, 21];
+        program.mix(&mut mic);
+        assert_eq!(mic, [220, i16::MAX, i16::MIN, 21]);
+        let mut next = [23; 4];
+        program.mix(&mut next);
+        assert_eq!(next, [23; 4]);
+    }
+
+    #[test]
+    fn a_partial_pair_waits_for_its_other_channel_and_never_crosses_captures() {
+        let program = Program::default();
+        let pending = program.pending.clone();
+        let stop = program.stop.clone();
+        Program::queue(&mut pending.lock().unwrap(), &[100]);
+        let mut mic = [20];
+        program.mix(&mut mic);
+        assert_eq!(mic, [20]);
+        Program::queue(&mut pending.lock().unwrap(), &[300, 500, 700]);
+        program.mix(&mut mic);
+        assert_eq!(mic, [220]);
+        drop(program);
+        assert!(stop.load(Ordering::SeqCst));
+        Program::queue(&mut pending.lock().unwrap(), &[900, 1100]);
+        Program::default().mix(&mut mic);
+        assert_eq!(mic, [220]);
+    }
+}
