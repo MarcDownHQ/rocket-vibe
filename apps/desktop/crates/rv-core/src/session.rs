@@ -3939,7 +3939,10 @@ mod tests {
         assert_eq!(session.teams_answerable.lock().unwrap()[&next.rid].2.attach, "https://x/two/attach");
         session.finish_ring("one", false);
         assert_eq!(session.incoming_call().unwrap(), next);
-        let _ = session.decline_call(&next.call_id).await;
+        assert_eq!(
+            session.decline_call_notice(&next.call_id).await.as_deref(),
+            Some(crate::i18n::t("call.decline_failed"))
+        );
         assert!(session.incoming_call().is_none());
         assert!(session.teams_answerable.lock().unwrap().is_empty());
         assert_eq!(events.try_recv(), Ok(SessionEvent::CallRing));

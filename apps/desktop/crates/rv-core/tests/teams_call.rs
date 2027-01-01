@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{FakeHttp, Request, Response, respond};
 use rv_core::call_record::{self, CallRecord, Direction};
 use rv_core::store::Store;
-use rv_core::teams::auth::{Routes, TeamsAccount, Tokens};
+use rv_core::teams::auth::{Endpoints, Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
 use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
 use rv_core::voice::{ConnectionState, Ended, Share, Snapshot, VoiceController};
@@ -94,7 +94,13 @@ impl Call {
             }),
         };
         let routes = Routes { calling: server.url.as_str().trim_end_matches('/').to_owned(), ..Routes::default() };
-        let tokens = Tokens::preset(&rv_core::teams::session(&account).unwrap(), routes, "skype-x", "agg-y");
+        let tokens = Tokens::preset_on(
+            &rv_core::teams::session(&account).unwrap(),
+            Endpoints::on(&routes.calling),
+            routes,
+            "skype-x",
+            "agg-y",
+        );
         let teams = Arc::new(TeamsSync::new(Arc::new(Store::in_memory().unwrap()), tokens, ME, "Me"));
         let voice =
             VoiceController::with_sidecar(PathBuf::from(env!("CARGO_BIN_EXE_fake-voice-sidecar")), vec!["sdp".into()]);
@@ -363,6 +369,107 @@ fn slow(path: &'static str, delay: Duration) -> impl Fn(&Request) -> Response + 
             response.delay = delay;
         }
         response
+    }
+}
+
+#[tokio::test]
+async fn hang_up_interrupts_a_stalled_offer_and_address_change() {
+    for local in [false, true] {
+        let (call, placed) = Call::unlisted(|request| {
+            let mut response = service(request);
+            if request.path() == "/placed/offer"
+                || (request.path() == "/placed/leg" && request.body.contains("trouter/moved"))
+            {
+                response.delay = Duration::from_secs(5);
+            }
+            response
+        })
+        .await;
+        call.teams.set_socket(false);
+        call.moves("https://trouter/moved/");
+        call.teams.set_socket(true);
+        call.asked("/placed/leg", 2).await;
+        assert_eq!(call.told("/placed/leg", "trouter/moved"), 1);
+        call.voice.start_screen_share(None, None).await;
+        call.asked("/placed/offer", 1).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            if local {
+                call.voice.disconnect().await;
+                call.asked("/placed/leave", 1).await;
+            } else {
+                call.push(&placed, "call/end", json!({"callEnd": {"code": 0}}));
+                assert_eq!(call.until(|s| s.ended.is_some()).await.ended, Some(Ended::from_reason("remote_ended")));
+            }
+        })
+        .await
+        .expect("hang-up must not wait for signalling");
+        assert_eq!(call.asks_for("/placed/leave"), usize::from(local));
+    }
+}
+
+#[tokio::test]
+async fn calling_requests_have_fifteen_seconds_and_lease_polls_have_forty_five() {
+    for limit in [15, 45] {
+        let (call, teams, _) = Call::idle(slow("/slow", Duration::from_secs(90))).await;
+        let request = tokio::spawn(async move {
+            let url = format!("{HOST}/slow");
+            if limit == 45 {
+                teams.service.calling_poll(&url, "chain").await
+            } else {
+                teams.service.calling_post(&url, "chain", &json!({})).await
+            }
+        });
+        call.asked("/slow", 1).await;
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        request.await.unwrap().unwrap_err();
+        assert!((start.elapsed().as_secs_f64() - f64::from(limit)).abs() < 1.0);
+        tokio::time::resume();
+    }
+}
+
+fn renew(request: &Request) -> Response {
+    match request.path() {
+        "/authz" => respond(200, &json!({
+            "tokens": {"skypeToken":"new","expiresIn":3600},
+            "regionGtms":{"chatServiceAfd":"https://a.teams.microsoft.com","chatSvcAggAfd":"https://a.teams.microsoft.com"}
+        }).to_string()),
+        path if path.starts_with("/login/") => respond(200, r#"{"access_token":"renewed","expires_in":3600}"#),
+        _ => service(request),
+    }
+}
+
+#[tokio::test]
+async fn declining_renews_skype_once_and_accepts_a_call_already_gone() {
+    for status in [200, 401, 404, 410, 500] {
+        let (call, teams, _) = Call::idle(move |request| match request.path() {
+            "/reject" if request.headers["x-skypetoken"] == "skype-x" => respond(401, ""),
+            "/reject" if request.headers["x-skypetoken"] == "new" => respond(status, "{}"),
+            _ => renew(request),
+        })
+        .await;
+        let result = teams.service.decline_call(&format!("{HOST}/reject")).await;
+        assert_eq!(result.err().map(|e| e.status), matches!(status, 401 | 500).then_some(status));
+        assert_eq!(call.asks_for("/reject"), 2);
+        assert_eq!(call.asks_for("/authz"), 1);
+    }
+}
+
+#[tokio::test]
+async fn relays_and_calling_links_renew_the_calling_bearer_only_once() {
+    for path in ["/trap/tokens", "/post"] {
+        let (call, teams, _) =
+            Call::idle(move |request| if request.path() == path { respond(401, "") } else { renew(request) }).await;
+        let result = if path == "/trap/tokens" {
+            teams.service.relay_tokens().await
+        } else {
+            teams.service.calling_post(&format!("{HOST}{path}"), "chain", &json!({})).await
+        };
+        assert_eq!(result.unwrap_err().status, 401);
+        let requests = call.server.requests();
+        let sent: Vec<_> = requests.iter().filter(|r| r.path() == path).map(|r| &r.headers["authorization"]).collect();
+        assert_eq!(sent, ["Bearer calling-fixture", "Bearer renewed"]);
     }
 }
 
