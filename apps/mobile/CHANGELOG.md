@@ -18,6 +18,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Hanging up a Teams call works even when a network request stalls. If Teams refuses a token, the app retries once. A failed decline now tells you that the call may still ring on another device.
 - Teams calls from phone numbers, personal accounts and groups without a chat now ring. If you can’t answer on this device, you can still decline. A delayed invitation no longer rings after the call has ended.
 - Teams screen sharing on Android now follows rotations and keeps tall displays within the size agreed for the call. It prioritizes text detail when the connection slows.
 - On Android, Teams calls now ring in the background when you turn on Receive in the background for that account under Settings > Notifications. You can answer or decline from the incoming call notification.

@@ -282,6 +282,8 @@ used [rusty-teams](https://github.com/danieldaeschle/rusty-teams/tree/ebb5d844)
 for registration, edits, reactions and tenant emoji. See the [provider
 references](../../docs/protocol/MICROSOFT_TEAMS.md).
 
+Mobile limits each calling request to 15 seconds and the conversation lease poll to 45 seconds. This includes obtaining the token, a single retry after a refused token and reading the response body. Calling and relay requests ask for a fresh calling bearer on 401. Decline uses the Skype token and refreshes it once on 401. HTTP 404 and 410 mean there is no invitation left to decline. See DEC-20270101-e22743.
+
 A call push is a request to the path's root with a JSON body `{"evt", ...}`: `evt` 107
 rings, `gp` being base64 JSON with `callNotification` (`from {id, displayName}`, `links
 {attach, progress, reject, ...}`, the caller's SDP), `conversationInvitation`
