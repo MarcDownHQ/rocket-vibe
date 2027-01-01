@@ -15,7 +15,7 @@ use std::time::Instant;
 use adw::prelude::*;
 use gtk::glib;
 use rv_core::session::Session;
-use rv_core::teams_call::Target;
+use rv_core::teams_call::WindowCall;
 use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceController};
 use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
@@ -62,7 +62,7 @@ pub enum Call {
     /// The sidecar speaks the provider's signalling itself.
     Sidecar(NativeCall),
     /// This account speaks it and the sidecar carries the media (Teams).
-    Account(std::sync::Arc<Session>, Target),
+    Teams(WindowCall),
     /// The WhatsApp engine speaks it and carries the media; the sidecar its audio.
     WhatsApp(std::sync::Arc<rv_core::whatsapp_session::WaSession>, rv_core::whatsapp_session::WaTarget),
 }
@@ -99,10 +99,14 @@ impl Opened {
     }
 }
 
+pub fn open_teams(call: WindowCall, title: &str) {
+    open(Call::Teams(call), title, Names::none(), || {});
+}
+
 /// Opens the call; `fallback` opens the meeting's page instead when the
 /// sidecar is missing or could not join.
 pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static) -> Option<Opened> {
-    if !rv_core::voice::available() {
+    if !matches!(call, Call::Teams(_)) && !rv_core::voice::available() {
         fallback();
         return None;
     }
@@ -118,13 +122,16 @@ pub fn open(call: Call, title: &str, names: Names, fallback: impl Fn() + 'static
 fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc<dyn Fn()>) -> Opened {
     let wait_for_peer = matches!(&call, Call::WhatsApp(..));
     let outgoing = match &call {
-        Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
-        Call::Account(_, Target::People(_))
-        | Call::WhatsApp(
+        Call::Teams(teams) => teams.outgoing(),
+        Call::WhatsApp(
             _,
             rv_core::whatsapp_session::WaTarget::Outgoing(_) | rv_core::whatsapp_session::WaTarget::Group { .. },
         ) => true,
         _ => false,
+    };
+    let teams = match &call {
+        Call::Teams(teams) => Some(teams.clone()),
+        _ => None,
     };
     let voice = VoiceController::new();
     let room = gtk::Label::builder()
@@ -135,7 +142,12 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     let heading = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
     heading.append(&gtk::Image::from_icon_name("call-start-symbolic"));
     heading.append(&room);
-    let status = gtk::Label::builder().label(t("call.connecting")).css_classes(["voice-status"]).build();
+    let status = gtk::Label::builder()
+        .label(t("call.connecting"))
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .css_classes(["voice-status"])
+        .build();
     let v = voice.clone();
     let share = ShareLine::new(move |live| {
         let v = v.clone();
@@ -156,12 +168,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     bar.row.set_halign(gtk::Align::Center);
     bar.row.set_spacing(8);
     bar.menu.set_popover(Some(&devices_menu(&voice)));
-    let close = gtk::Button::builder()
-        .label(t("call.close"))
-        .css_classes(["pill"])
-        .halign(gtk::Align::Center)
-        .visible(false)
-        .build();
+    let close = gtk::Button::builder().label(t("call.close")).css_classes(["pill"]).build();
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(14)
@@ -177,7 +184,16 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     column.append(&stage);
     column.append(&cards);
     column.append(&bar.row);
-    column.append(&close);
+    let cancel = gtk::Button::builder()
+        .label(t("voice.cancel"))
+        .halign(gtk::Align::Center)
+        .css_classes(["pill"])
+        .visible(teams.is_some())
+        .build();
+    bar.leave.set_visible(teams.is_none());
+    bar.row.append(&cancel);
+    let actions = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).visible(false).build();
+    column.append(&actions);
     column.set_hexpand(true);
     let side = gtk::Box::builder().visible(false).build();
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -232,7 +248,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         });
         s.picker.replace(picker.downgrade());
     });
-    for button in [&bar.leave, &close] {
+    for button in [&bar.leave, &close, &cancel] {
         let w = window.downgrade();
         button.connect_clicked(move |_| {
             if let Some(w) = w.upgrade() {
@@ -241,17 +257,51 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         });
     }
     let (v, s) = (voice.clone(), state.clone());
-    window.connect_close_request(move |_| {
+    let closing = window.connect_close_request(move |_| {
         s.closed.set(true);
         let v = v.clone();
         glib::spawn_future_local(async move { on_tokio(async move { v.disconnect().await }).await });
         glib::Propagation::Proceed
     });
 
+    if let Some(retry) = teams.as_ref().and_then(WindowCall::retry) {
+        let button =
+            gtk::Button::builder().label(t(retry.retry_label())).css_classes(["pill", "suggested-action"]).build();
+        let (w, v, s) = (window.downgrade(), voice.clone(), state.clone());
+        let next = RefCell::new(Some((closing, retry, title.to_owned())));
+        button.connect_clicked(move |_| {
+            let Some(window) = w.upgrade() else { return };
+            let Some((closing, retry, label)) = next.take() else { return };
+            s.closed.set(true);
+            window.disconnect(closing);
+            let v = v.clone();
+            glib::spawn_future_local(async move { on_tokio(async move { v.disconnect().await }).await });
+            show(window, Call::Teams(retry), &label, Names::none(), Rc::new(|| {}));
+        });
+        actions.append(&button);
+    }
+    let browser = gtk::Button::builder().label(t("call.open_teams")).css_classes(["pill"]).visible(false).build();
+    if let Some(call) = teams.clone() {
+        browser.connect_clicked(move |button| {
+            let (anchor, call) = (button.downgrade(), call.clone());
+            glib::spawn_future_local(async move {
+                let url = on_tokio(async move { call.link().await }).await;
+                if let (Some(anchor), Some(url)) = (anchor.upgrade(), url) {
+                    crate::cards::open_uri(&anchor, &url);
+                }
+            });
+        });
+        actions.append(&browser);
+    }
+    actions.append(&close);
+
     // The snapshot drives the window; the call's length ticks every second.
     let mut changes = voice.changes();
     let (v, w, s, fb) = (voice.clone(), window.downgrade(), state.clone(), fallback.clone());
-    let (cards_ref, status_ref, bar_ref, close_ref) = (cards.clone(), status.clone(), bar.clone(), close.clone());
+    let (cards_ref, status_ref, bar_ref) = (cards.clone(), status.clone(), bar.clone());
+    let is_teams = teams.is_some();
+    let mut chat = teams;
+    let (chat_header, chat_side) = (header.clone(), side.clone());
     let (stage_ref, voice_ref) = (stage.clone(), voice.clone());
     let mut ringback =
         (outgoing && wait_for_peer).then(|| crate::sounds::looped(crate::sounds::Sound::Ringback)).flatten();
@@ -263,6 +313,17 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         loop {
             let snapshot = v.snapshot();
             let Some(window) = w.upgrade() else { return };
+            if let Some((session, room)) = chat.as_ref().and_then(WindowCall::chat) {
+                let opened = Opened {
+                    window: window.clone(),
+                    voice: v.clone(),
+                    header: chat_header.clone(),
+                    side: chat_side.clone(),
+                };
+                opened.chat(session, &room);
+                browser.set_visible(true);
+                chat = None;
+            }
             let answered = wait_for_peer && snapshot.participants.iter().any(|p| !p.local);
             if s.closed.get() || answered || snapshot.ended.is_some() || ringing_since.elapsed().as_secs() >= 90 {
                 ringback.take();
@@ -276,7 +337,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
             }
             if let Some(ended) = &snapshot.ended {
                 if !s.closed.get() {
-                    if !s.ever_connected.get() && ended.is_join_failure() {
+                    if ended.use_meeting_page(is_teams, s.ever_connected.get()) {
                         // Never joined: the meeting's page instead.
                         fb();
                         s.closed.set(true);
@@ -285,6 +346,13 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                         // Ended on the way: the reason stays on screen until closed.
                         status_ref.set_label(&tf("call.ended", &[("reason", &end_reason(ended))]));
                         status_ref.remove_css_class("connected");
+                        if is_teams {
+                            cards_ref.set_visible(false);
+                            status_ref.set_vexpand(true);
+                            status_ref.set_valign(gtk::Align::End);
+                            actions.set_vexpand(true);
+                            actions.set_valign(gtk::Align::Start);
+                        }
                         cards_ref.remove_all();
                         s.tiles.borrow_mut().clear();
                         stage_ref.set_visible(false);
@@ -293,12 +361,15 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                         }
                         share.sync(None);
                         bar_ref.row.set_visible(false);
-                        close_ref.set_visible(true);
+                        cancel.set_visible(false);
+                        actions.set_visible(true);
                     }
                 }
                 return;
             }
             if snapshot.state == ConnectionState::Connected && !s.ever_connected.get() {
+                cancel.set_visible(false);
+                bar_ref.leave.set_visible(true);
                 s.ever_connected.set(true);
                 s.connected_at.set(Some(Instant::now()));
             }
@@ -329,12 +400,14 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     let label = title.to_owned();
     let failed = window.downgrade();
     let failed_state = state.clone();
+    let attempt = voice.attempt();
     glib::spawn_future_local(async move {
         let joined = on_tokio(async move {
             match call {
                 Call::Sidecar(call) => v.connect_native(&label, &call).await.map_err(|e| e.to_string()),
-                Call::Account(session, target) => {
-                    session.place_teams_call(&v, target, &label).await.map_err(|e| e.message)
+                Call::Teams(teams) => {
+                    teams.place(&v, attempt, &label).await;
+                    Ok(())
                 }
                 Call::WhatsApp(session, target) => session.carry_call(&v, target, &label).await,
             }
