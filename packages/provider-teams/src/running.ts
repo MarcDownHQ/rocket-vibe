@@ -489,6 +489,7 @@ class RunningCall {
   private tellingAgain: ReturnType<typeof setTimeout> | undefined;
   private keepEvery = keepAliveMs(null);
   private keepFailures = 0;
+  private checkNumber = 0;
   private readonly roster = new Map<string, { name: string; muted: boolean }>();
   private readonly order = new RosterOrder();
   private readonly sources = new Map<string, Source[]>();
@@ -574,7 +575,7 @@ class RunningCall {
         }
       }) ?? (() => {}),
       this.deps.up?.((up) => this.step(async () => {
-        if (up) await this.followRoute();
+        if (up && !this.followRoute()) void this.checkLeg();
         await engine.signalling?.(up);
       })) ?? (() => {}),
       this.deps.over?.((over) => {
@@ -641,19 +642,18 @@ class RunningCall {
   private async holdLease(first: string): Promise<void> {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     let url = first;
-    let failures = 0;
+    let delay = 1000;
     while (!this.done) {
       try {
         url = nextSubscription(await this.deps.poll(url, this.chain)) ?? url;
-        failures = 0;
+        delay = 1000;
         this.record?.held('lease', outcome());
       } catch (error) {
         this.record?.held('lease', outcome(error));
-        if (++failures > 5) {
-          this.record?.step('lease', 'given up');
-          return;
-        }
-        await sleep(2000);
+        if ([404, 410].includes(statusOf(error))) url = first;
+        if (this.done) return;
+        await sleep(delay);
+        delay = Math.min(delay * 2, 5000);
       }
     }
   }
@@ -730,18 +730,19 @@ class RunningCall {
   }
 
   /** What time alone makes due: the socket's route moved, an offer unanswered, or something told again. */
-  private async followRoute(): Promise<void> {
+  private followRoute(): boolean {
     const route = this.deps.route?.() ?? null;
-    if (route === null || route === this.caller.surl) return;
+    if (route === null || route === this.caller.surl) return false;
     this.caller.surl = route;
     this.record?.step('address', 'changed');
     const now = Date.now();
     this.telling = { leg: { at: now, failures: 0 }, conversation: { at: now, failures: 0 } };
-    await this.tellRoute();
+    this.tellRoute();
+    return true;
   }
 
   private async due(): Promise<void> {
-    await this.followRoute();
+    this.followRoute();
     if (this.offered !== null && Date.now() - this.offered.at > ANSWER_MS) {
       this.record?.step('new offer', 'never answered');
       await this.withdraw(true);
@@ -751,22 +752,33 @@ class RunningCall {
   }
 
   /** Tells the call's address to those who have not taken it yet. */
-  private async tellRoute(): Promise<void> {
+  private tellRoute(): void {
     const due = ({ at }: Telling) => at !== null && at <= Date.now();
     const leg = due(this.telling.leg), conversation = due(this.telling.conversation);
     if (this.deps.route && this.deps.route() !== this.caller.surl) {
       // Nothing is told while the address itself is gone.
       const later = ({ at, failures }: Telling): Telling => ({ at: at === null ? null : Math.max(at, Date.now() + CHECK_MS), failures });
-      this.telling = { leg: later(this.telling.leg), conversation: later(this.telling.conversation) };
+      this.telling.leg = later(this.telling.leg);
+      this.telling.conversation = later(this.telling.conversation);
       return this.tellLater();
     }
     const { callLeg } = this.leg, links = this.link('notificationLinks');
-    const [onLeg, onConversation] = await Promise.all([
-      leg && callLeg !== null ? this.refusal('call leg', callLeg, registerOnLegBody(this.caller)) : null,
-      conversation && links !== null ? this.refusal('notification links', links, notificationLinksBody(this.caller)) : null,
-    ]);
-    if (leg) this.telling.leg = this.afterTelling(this.telling.leg, onLeg);
-    if (conversation) this.telling.conversation = this.afterTelling(this.telling.conversation, onConversation);
+    const telling = this.telling;
+    if (leg && callLeg !== null) {
+      telling.leg = { ...telling.leg, at: null };
+      void this.refusal('call leg', callLeg, registerOnLegBody(this.caller)).then((status) => {
+        if (this.done || this.telling !== telling || this.leg.callLeg !== callLeg) return;
+        this.registered(status);
+      });
+    } else if (leg) telling.leg = NOTHING_TO_TELL;
+    if (conversation && links !== null) {
+      telling.conversation = { ...telling.conversation, at: null };
+      void this.refusal('notification links', links, notificationLinksBody(this.caller)).then((status) => {
+        if (this.done || this.telling !== telling) return;
+        telling.conversation = this.afterTelling(telling.conversation, status);
+        this.tellLater();
+      });
+    } else if (conversation) telling.conversation = NOTHING_TO_TELL;
     this.tellLater();
   }
 
@@ -780,7 +792,7 @@ class RunningCall {
     clearTimeout(this.tellingAgain);
     const next = Math.min(this.telling.leg.at ?? Infinity, this.telling.conversation.at ?? Infinity);
     if (this.done || next === Infinity) return;
-    this.tellingAgain = setTimeout(() => this.step(() => this.tellRoute()), Math.max(0, next - Date.now()));
+    this.tellingAgain = setTimeout(() => this.tellRoute(), Math.max(0, next - Date.now()));
   }
 
   private async renewNotifications(): Promise<void> {
@@ -793,40 +805,53 @@ class RunningCall {
   private keepAlive(every: number): void {
     if (this.done) return;
     clearTimeout(this.keeping);
-    this.keeping = setTimeout(() => {
-      const leg = this.leg.callLeg;
-      if (this.done || leg === null) return;
-      void this.renewNotifications();
-      this.deps.post(leg, this.chain, KEEP_ALIVE_BODY).then(
-        () => { this.record?.held('keep-alive', outcome()); this.keepFailures = 0; this.keepAlive(this.keepEvery); },
-        (error: unknown) => {
-          this.record?.held('keep-alive', outcome(error));
-          if ([404, 410].includes(statusOf(error))) {
-            if (this.leg.callLeg === leg) this.leg = { ...this.leg, callLeg: null };
-            return;
-          }
-          this.keepFailures += 1;
-          const again = keepAliveRetryMs(this.keepFailures);
-          if (again === null) this.keepFailures = 0;
-          this.keepAlive(again === null ? this.keepEvery : Math.min(again, this.keepEvery));
-        },
-      );
-    }, every);
+    this.keeping = setTimeout(() => this.checkLeg(), every);
   }
 
-  private async register(): Promise<void> {
+  private async checkLeg(): Promise<void> {
+    const leg = this.leg.callLeg;
+    if (this.done || leg === null) return;
+    clearTimeout(this.keeping);
+    const check = ++this.checkNumber;
+    const failure = await this.deps.post(leg, this.chain, KEEP_ALIVE_BODY).then(
+      () => null, (error: unknown) => ({ status: statusOf(error), result: outcome(error) }),
+    );
+    if (this.done || check !== this.checkNumber) return;
+    this.record?.held('keep-alive', failure?.result ?? outcome());
+    if (failure?.status === 404 || failure?.status === 410) return this.end('remote_ended', false);
+    const again = failure === null ? null : keepAliveRetryMs(++this.keepFailures);
+    if (again === null) this.keepFailures = 0;
+    this.keepAlive(again === null ? this.keepEvery : Math.min(again, this.keepEvery));
+    void this.renewNotifications();
+  }
+
+  private registered(status: number | null): void {
+    if (status === 404 || status === 410) return this.end('remote_ended', false);
+    this.telling.leg = this.afterTelling(this.telling.leg, status);
+    this.tellLater();
+  }
+
+  private async register(replacing = false): Promise<void> {
     const leg = this.leg.callLeg;
     if (leg === null) return;
+    this.checkNumber++;
     this.keepFailures = 0;
-    this.telling.leg = this.afterTelling(NOTHING_TO_TELL, await this.refusal('call leg', leg, registerOnLegBody(this.caller)));
-    this.tellLater();
+    const telling = this.telling;
+    telling.leg = NOTHING_TO_TELL;
     this.keepAlive(this.keepEvery);
+    const status = await this.refusal('call leg', leg, registerOnLegBody(this.caller));
+    if (this.done || this.telling !== telling || this.leg.callLeg !== leg) return;
+    if (replacing) return this.registered(status);
+    telling.leg = this.afterTelling(telling.leg, status);
+    this.tellLater();
   }
 
   private async takeLinks(newer: LegLinks): Promise<void> {
     const before = this.leg.callLeg;
     this.leg = takeLinks(this.leg, newer);
-    if (this.leg.callLeg !== before) await this.register();
+    if (this.leg.callLeg === before) return;
+    if (before === null) await this.register();
+    else void this.register(true);
   }
 
   /** The media negotiated anew: the media server greeted or asked again, what this side sends told, the others' videos shown. */

@@ -4,7 +4,7 @@ mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{FakeHttp, Request, Response, respond};
@@ -50,7 +50,7 @@ fn service(request: &Request) -> Response {
         "/merged/accept" => json!({"callAcceptanceAcknowledgement": {"links": {
             "callLeg": format!("{HOST}/merged/leg"), "mediaRenegotiation": format!("{HOST}/merged/renegotiate")}}}),
         "/merged/refused" => return respond(404, ""),
-        "/placed/leg" if body(request).get("callParticipantUpdate").is_some_and(|update| update == &json!({})) => {
+        _ if keeping_leg(request) => {
             return respond(404, "");
         }
         _ => json!({}),
@@ -160,6 +160,7 @@ impl Call {
             from,
             "call/acceptance",
             json!({"callAcceptance": {
+                "callKeepAliveInterval": 2700,
                 "mediaContent": {"blob": ANSWER, "contentType": "application/sdp-ngc-0.5"},
                 "links": {"acknowledgement": link("ack"), "callLeg": link("leg"), "mediaRenegotiation": link("offer")},
             }}),
@@ -669,6 +670,163 @@ async fn an_organizer_muting_this_side_shows_and_unmuting_asks() {
     }
     call.voice.set_microphone(true).await;
     assert_eq!(call.asked("/placed/unmute", 1).await["mediaTypes"], json!(["audio"]));
+}
+
+fn keeping_leg(request: &Request) -> bool {
+    request.path() == "/placed/leg" && body(request)["callParticipantUpdate"] == json!({})
+}
+
+#[tokio::test]
+async fn the_lease_outlasts_an_outage_and_falls_back_when_the_next_address_expires() {
+    for failures in [2, 10] {
+        let polls = AtomicUsize::new(0);
+        let (call, _) = Call::unlisted(move |request| match request.path() {
+            "/api/v2/epconv" => {
+                let mut created = conversation("placed");
+                created["links"]["subscribe"] = json!(format!("{HOST}/first"));
+                respond(200, &created.to_string())
+            }
+            "/first" => match polls.fetch_add(1, Ordering::SeqCst) {
+                n if n < failures => respond(503, ""),
+                n if n == failures => respond(200, &json!({"nextSubscribeUrl": format!("{HOST}/next")}).to_string()),
+                _ => respond(503, ""),
+            },
+            "/next" => respond(404, ""),
+            _ => service(request),
+        })
+        .await;
+        call.asked("/first", 1).await;
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        for n in 1..=failures {
+            let since = tokio::time::Instant::now();
+            call.asked("/first", n + 1).await;
+            let gap = since.elapsed().as_secs_f32();
+            let expected = [1., 2., 4., 5.][(n - 1).min(3)];
+            assert!((gap - expected).abs() < 0.5, "attempt {n} after {gap}s");
+        }
+        call.asked("/next", 1).await;
+        let since = tokio::time::Instant::now();
+        call.asked("/first", failures + 2).await;
+        assert!(since.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(60));
+        assert_eq!(call.voice.snapshot().ended, None);
+        tokio::time::resume();
+        call.voice.disconnect().await;
+    }
+}
+
+#[tokio::test]
+async fn a_missing_leg_ends_the_call_without_a_push_and_stops_its_lease() {
+    for status in [404, 410] {
+        let (call, _) = Call::unlisted(move |request| match request.path() {
+            "/api/v2/epconv" => {
+                let mut created = conversation("placed");
+                created["links"]["subscribe"] = json!(format!("{HOST}/poll"));
+                respond(200, &created.to_string())
+            }
+            "/poll" => respond(503, ""),
+            _ if keeping_leg(request) => respond(status, ""),
+            _ => service(request),
+        })
+        .await;
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        call.asked("/placed/leg", 2).await;
+        let since = tokio::time::Instant::now();
+        assert_eq!(call.until(|s| s.ended.is_some()).await.ended, Some(Ended::from_reason("remote_ended")));
+        assert!(since.elapsed() < Duration::from_secs(5));
+        let stopped = call.asks_for("/poll");
+        assert!(stopped > 6);
+        tokio::time::sleep(Duration::from_secs(70)).await;
+        assert_eq!(call.asks_for("/poll"), stopped);
+        assert_eq!(call.asks_for("/placed/leg"), 2);
+        assert!(call.never_asked("/placed/leave"));
+        tokio::time::resume();
+    }
+}
+
+#[tokio::test]
+async fn reconnecting_checks_the_leg_immediately_even_if_notification_links_stall() {
+    for address in ["https://trouter/me/", "https://trouter/moved/"] {
+        let (call, _) = Call::unlisted(|request| match request.path() {
+            "/placed/notifications" => Response { delay: Duration::from_secs(15), ..respond(200, "{}") },
+            "/placed/leg" if request.body.contains("https://trouter/moved/") => respond(410, ""),
+            _ => service(request),
+        })
+        .await;
+        call.teams.set_socket(false);
+        call.moves(address);
+        let since = tokio::time::Instant::now();
+        call.teams.set_socket(true);
+        assert_eq!(call.until(|s| s.ended.is_some()).await.ended, Some(Ended::from_reason("remote_ended")));
+        assert!(since.elapsed() < Duration::from_secs(5));
+    }
+}
+
+#[tokio::test]
+async fn a_late_refusal_cannot_end_a_replacement_leg() {
+    for address in [Some("https://trouter/me/"), Some("https://trouter/moved/"), None] {
+        let (call, placed) = Call::unlisted(|request| {
+            if keeping_leg(request)
+                || request.path() == "/intermediate/leg"
+                || (request.path() == "/placed/leg" && request.body.contains("https://trouter/moved/"))
+            {
+                return Response { delay: Duration::from_secs(1), ..respond(410, "") };
+            }
+            service(request)
+        })
+        .await;
+        let replace = |name| {
+            call.push(
+                &placed,
+                "call/mediaAcknowledgement",
+                json!({"mediaAcknowledgement": {}, "links": {"callLeg": format!("{HOST}/{name}/leg")}}),
+            )
+        };
+        if let Some(address) = address {
+            call.teams.set_socket(false);
+            call.moves(address);
+            call.teams.set_socket(true);
+            call.asked("/placed/leg", 2).await;
+        } else {
+            replace("intermediate");
+            call.asked("/intermediate/leg", 1).await;
+        }
+        replace("next");
+        call.asked("/next/leg", 1).await;
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        call.asked("/next/leg", 2).await;
+        assert_eq!(call.voice.snapshot().ended, None);
+        tokio::time::resume();
+        call.voice.disconnect().await;
+    }
+}
+
+#[tokio::test]
+async fn keep_alive_retries_transient_failures_then_resumes_its_normal_period() {
+    let count = AtomicUsize::new(0);
+    let (call, _) = Call::unlisted(move |request| {
+        if !keeping_leg(request) {
+            return service(request);
+        }
+        match count.fetch_add(1, Ordering::SeqCst) {
+            0 => respond(503, ""),
+            1 => Response { drop: true, ..Response::default() },
+            _ => respond(200, "{}"),
+        }
+    })
+    .await;
+    tokio::time::pause();
+    for (index, gap) in [60, 2, 5, 60].into_iter().enumerate() {
+        tokio::time::sleep(Duration::from_secs(gap - 1)).await;
+        assert_eq!(call.asks_for("/placed/leg"), index + 1);
+        let since = tokio::time::Instant::now();
+        call.asked("/placed/leg", index + 2).await;
+        assert!(since.elapsed() < Duration::from_secs(2));
+    }
+    assert_eq!(call.voice.snapshot().ended, None);
 }
 
 #[tokio::test]

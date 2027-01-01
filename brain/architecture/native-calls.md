@@ -1277,9 +1277,16 @@ goes out as this side's video.
   and, when the acceptance names one, to the call leg's `links.controlVideoStreaming` as
   `{controlVideoStreaming: {sequenceNumber, controlInfo}}` (`calling::control_video`), from a clean-room
   review of other clients relayed on 2026-12-19; a late acceptance's link replaces it. Not yet run.
-- **Upkeep**: once the call leg is known, `register_on_leg`'s `callParticipantUpdate` is posted to it
-  every 0.9 of `callKeepAliveInterval`, at least once a minute (`calling::keep_alive_every`), 5 s after a
-  failure; before, the interval was read and unused, so a call could end at about 45 minutes.
+- **Upkeep** (DEC-20270101-5df04e). The broker poll retries for the life of the conversation,
+  after 1, 2, 4 and then 5 seconds between failures. A success resets the delay. A 404 or 410
+  on a continuation returns to the original subscription address. That fallback is a client
+  assumption, still to check against Teams.
+  The call leg gets a keep-alive at 90% of `callKeepAliveInterval`, bounded to 5 to 60 seconds.
+  Transient failures retry after 2, 5, 15 and 30 seconds, each capped at the usual interval.
+  When the socket reconnects, a new callback address is registered immediately or, at the same
+  address, a keep-alive goes out immediately. A 404 or 410 for the current leg ends the call as
+  `remote_ended` even if the end push was lost. Late replies for a replaced leg are ignored.
+  Failure of the conversation's notification address alone cannot end the call.
 - **1:1 shares** (`Retired`, Android `RetiredScreens`): the other side's screen section is hidden only
   once the roster told its screen live and then not live (a share stopped without a new offer); a new
   share takes a new mid (Teams never reuses one), so it shows at once.

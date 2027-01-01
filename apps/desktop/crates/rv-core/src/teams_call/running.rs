@@ -72,14 +72,14 @@ fn said<T>(step: &str, answer: &Result<T, RestError>) {
 
 /// Keeps the conversation's broker subscription, for as long as the call runs.
 async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String, record: CallRecord) {
-    let mut url = first;
-    let mut failures = 0u32;
+    let mut url = first.clone();
+    let mut delay = 1;
     loop {
         let answer = teams.service.calling_poll(&url, &chain).await;
         record.held("lease", &[outcome(&answer)]);
         match answer {
             Ok(answer) => {
-                failures = 0;
+                delay = 1;
                 if let Some(next) = calling::next_subscription(&answer) {
                     url = next;
                 }
@@ -92,13 +92,12 @@ async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String, 
                 }
             }
             Err(e) => {
-                failures += 1;
                 eprintln!("Teams call: broker: {}", e.message);
-                if failures > 5 {
-                    record.step("lease", &[Fact::Word("given up")]);
-                    return;
+                if matches!(e.status, 404 | 410) {
+                    url.clone_from(&first);
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(5);
             }
         }
     }
@@ -308,6 +307,13 @@ impl Telling {
     }
 }
 
+enum Upkeep {
+    Keep(u64),
+    Register(String, String),
+    Notify(String),
+    Renew,
+}
+
 /// The address this call is reached at, told to its leg and to its conversation.
 #[derive(Default)]
 struct Tellings {
@@ -347,13 +353,6 @@ fn other_side(roster: &BTreeMap<String, Person>, other: Option<&Other>) -> Strin
 struct Person {
     name: String,
     muted: bool,
-}
-
-/// A keep-alive every `every`, the first one `every` from now.
-fn keeping(every: Duration) -> tokio::time::Interval {
-    let mut keep = tokio::time::interval_at(Instant::now() + every, every);
-    keep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    keep
 }
 
 /// Why a call stopped, for the window, and whether Teams is still to be told.
@@ -431,7 +430,9 @@ struct Live<'a> {
     retry: Retry,
     telling: Tellings,
     acknowledged: Vec<String>,
-    keep: tokio::time::Interval,
+    upkeep: tokio::task::JoinSet<(Upkeep, Result<Value, RestError>)>,
+    keep: Option<Instant>,
+    check_number: u64,
     keep_every: Duration,
     keep_failures: u32,
 }
@@ -515,7 +516,7 @@ async fn drive(
                     reopened = Instant::now();
                     teams.reopen_sockets();
                 }
-                call.follow_route().await;
+                call.follow_route();
                 call.offers_due().await;
                 call.tell().await;
                 call.speak(true).await;
@@ -524,12 +525,17 @@ async fn drive(
                 call.offers_due().await;
             }
             () = tokio::time::sleep_until(call.telling.at().unwrap_or_else(Instant::now)), if call.telling.at().is_some() => {
-                call.tell_route().await;
+                call.tell_route();
             }
             () = tokio::time::sleep_until(call.unannounced.unwrap_or_else(Instant::now)), if call.unannounced.is_some() => {
                 call.give_up_announcing().await;
             }
-            _ = call.keep.tick(), if call.leg.call_leg.is_some() => call.keep_alive().await,
+            () = tokio::time::sleep_until(call.keep.unwrap_or_else(Instant::now)), if call.keep.is_some() => {
+                call.keep_alive();
+            }
+            Some(Ok((request, result))) = call.upkeep.join_next(), if !call.upkeep.is_empty() => {
+                call.renewed(request, result);
+            }
             _ = heartbeat.tick(), if call.group.is_some() => {
                 if let Some(group) = &mut call.group {
                     voice.send_data(group.channel.heartbeat()).await;
@@ -548,8 +554,8 @@ async fn drive(
             Ok(()) = socket.changed() => {
                 let up = *socket.borrow_and_update();
                 record.step("socket", &[Fact::Word(if up { "back" } else { "lost" })]);
-                if up {
-                    call.follow_route().await;
+                if up && !call.follow_route() {
+                    call.keep_alive();
                 }
                 voice.signalling(up).await;
             }
@@ -675,7 +681,9 @@ impl<'a> Live<'a> {
             retry: Retry::default(),
             telling: Tellings::default(),
             acknowledged: Vec::new(),
-            keep: keeping(keep_every),
+            upkeep: tokio::task::JoinSet::new(),
+            keep: None,
+            check_number: 0,
             keep_every,
             keep_failures: 0,
         }
@@ -698,18 +706,29 @@ impl<'a> Live<'a> {
             report("endpoint metadata", &told, self.record);
         }
         if self.answered {
-            self.register("call leg").await;
+            self.register(false).await;
             self.settled().await;
             self.speak(false).await;
         }
     }
 
-    async fn register(&mut self, step: &'static str) {
+    async fn register(&mut self, replacing: bool) {
         self.telling.leg = Telling::default();
-        if let Some(link) = &self.leg.call_leg {
-            let told = self.post(step, link, &calling::register_on_leg(&self.identity.caller())).await;
+        self.check_number += 1;
+        self.keep_failures = 0;
+        self.keep = Some(Instant::now() + self.keep_every);
+        if replacing {
+            self.register_again();
+        } else if let Some(link) = &self.leg.call_leg {
+            let told = self.post("call leg", link, &calling::register_on_leg(&self.identity.caller())).await;
             self.telling.leg.answered(Some(&told));
-            self.keep_failures = 0;
+        }
+    }
+
+    fn register_again(&mut self) {
+        if let Some(link) = self.leg.call_leg.clone() {
+            let request = Upkeep::Register(link.clone(), self.identity.route.clone());
+            self.send_upkeep(request, link, calling::register_on_leg(&self.identity.caller()));
         }
     }
 
@@ -717,7 +736,7 @@ impl<'a> Live<'a> {
         let before = self.leg.call_leg.clone();
         self.leg.take(newer);
         if self.leg.call_leg != before {
-            self.register("call leg").await;
+            self.register(before.is_some()).await;
         }
     }
 
@@ -1033,80 +1052,106 @@ impl<'a> Live<'a> {
         }
     }
 
-    async fn follow_route(&mut self) {
-        let Some(route) = self.teams.call_route().filter(|route| *route != self.identity.route) else { return };
+    fn follow_route(&mut self) -> bool {
+        let Some(route) = self.teams.call_route().filter(|route| *route != self.identity.route) else { return false };
         if debugging() {
             eprintln!("teams call: the socket's route moved: the call's callbacks follow it");
         }
         self.record.step("address", &[Fact::Word("changed")]);
         self.identity.route = route;
         self.telling = Tellings { leg: Telling::due(), conversation: Telling::due() };
+        true
     }
 
-    /// Tells the call's address to those who have not taken it yet.
-    async fn tell_route(&mut self) {
-        let (leg, conversation) = (self.telling.leg.is_due(), self.telling.conversation.is_due());
+    fn send_upkeep(&mut self, request: Upkeep, link: String, body: Value) {
+        let teams = self.teams.clone();
+        let chain = self.identity.chain.clone();
+        self.upkeep.spawn(async move {
+            let answer = teams.service.calling_post(&link, &chain, &body).await;
+            (request, answer)
+        });
+    }
+
+    fn tell_route(&mut self) {
         if self.teams.call_route().as_ref() != Some(&self.identity.route) {
             self.telling.hold();
             return;
         }
-        let caller = self.identity.caller();
-        let tell = async |step: &'static str, link: Option<String>, body: Value| match link {
-            Some(link) => Some(self.post(step, &link, &body).await),
-            None => None,
-        };
-        let links = self.link("notificationLinks").filter(|_| conversation);
-        let (on_leg, on_conversation) = tokio::join!(
-            tell(
-                "call leg, on the new route",
-                self.leg.call_leg.clone().filter(|_| leg),
-                calling::register_on_leg(&caller)
-            ),
-            tell("notification links, on the new route", links, calling::notification_links(&caller)),
-        );
-        if leg {
-            self.telling.leg.answered(on_leg.as_ref());
-            self.keep_failures = 0;
+        if self.telling.leg.is_due() {
+            self.telling.leg.at = None;
+            self.register_again();
         }
-        if conversation {
-            self.telling.conversation.answered(on_conversation.as_ref());
+        if self.telling.conversation.is_due() {
+            self.telling.conversation.at = None;
+            if let Some(link) = self.link("notificationLinks") {
+                let request = Upkeep::Notify(self.identity.route.clone());
+                self.send_upkeep(request, link, calling::notification_links(&self.identity.caller()));
+            }
         }
     }
 
-    async fn renew_notifications(&self) {
-        if let Some(link) = self.link("notificationLinks") {
-            let body = calling::notification_links(&self.identity.caller());
-            let told = self.teams.service.calling_post(&link, &self.identity.chain, &body).await;
-            self.record.held("notification links", &[outcome(&told)]);
-            said("notification links", &told);
-        }
-    }
-
-    async fn keep_alive(&mut self) {
+    fn keep_alive(&mut self) {
+        self.keep = None;
         let Some(link) = self.leg.call_leg.clone() else { return };
-        let kept = self.teams.service.calling_post(&link, &self.identity.chain, &calling::keep_alive()).await;
-        self.record.held("keep-alive", &[outcome(&kept)]);
-        self.renew_notifications().await;
-        match kept {
-            Ok(_) => {
-                self.keep_failures = 0;
-                if self.keep.period() != self.keep_every {
-                    self.keep = keeping(self.keep_every);
+        self.check_number += 1;
+        self.send_upkeep(Upkeep::Keep(self.check_number), link, calling::keep_alive());
+    }
+
+    fn registered(&mut self, answer: &Result<Value, RestError>) {
+        if matches!(answer, Err(e) if matches!(e.status, 404 | 410)) {
+            self.gone = Some(Over::REMOTE);
+        }
+        self.telling.leg.answered(Some(answer));
+    }
+
+    fn renewed(&mut self, request: Upkeep, answer: Result<Value, RestError>) {
+        match request {
+            Upkeep::Register(leg, route) => {
+                report("call leg", &answer, self.record);
+                if self.leg.call_leg.as_ref() == Some(&leg) && self.identity.route == route {
+                    self.registered(&answer);
                 }
             }
-            Err(e) => {
-                eprintln!("Teams call: keep-alive: {}", e.message);
-                if matches!(e.status, 404 | 410) {
-                    self.leg.call_leg = None;
+            Upkeep::Notify(route) => {
+                report("notification links, on the new route", &answer, self.record);
+                if self.identity.route == route {
+                    self.telling.conversation.answered(Some(&answer));
+                }
+            }
+            Upkeep::Keep(number) => {
+                if number != self.check_number {
                     return;
                 }
-                self.keep_failures += 1;
-                let again = calling::keep_alive_retry(self.keep_failures);
-                if again.is_none() {
-                    self.keep_failures = 0;
+                self.record.held("keep-alive", &[outcome(&answer)]);
+                let mut every = self.keep_every;
+                match answer {
+                    Ok(_) => self.keep_failures = 0,
+                    Err(e) if matches!(e.status, 404 | 410) => {
+                        self.gone = Some(Over::REMOTE);
+                        return;
+                    }
+                    Err(_) => {
+                        self.keep_failures += 1;
+                        if let Some(again) = calling::keep_alive_retry(self.keep_failures) {
+                            every = again.min(every);
+                        } else {
+                            self.keep_failures = 0;
+                        }
+                    }
                 }
-                self.keep = keeping(again.map_or(self.keep_every, |again| again.min(self.keep_every)));
+                self.keep = Some(Instant::now() + every);
+                self.renew_notifications();
             }
+            Upkeep::Renew => {
+                self.record.held("notification links", &[outcome(&answer)]);
+                said("notification links", &answer);
+            }
+        }
+    }
+
+    fn renew_notifications(&mut self) {
+        if let Some(link) = self.link("notificationLinks") {
+            self.send_upkeep(Upkeep::Renew, link, calling::notification_links(&self.identity.caller()));
         }
     }
 
@@ -1327,7 +1372,7 @@ impl<'a> Live<'a> {
         self.lobby = lobby;
         if let Some(seconds) = keep_alive_seconds {
             self.keep_every = calling::keep_alive_every(Some(seconds));
-            self.keep = keeping(self.keep_every);
+            self.keep = Some(Instant::now() + self.keep_every);
         }
         if early && self.answered && self.layout.offering() {
             self.take_links(links).await;
