@@ -252,6 +252,13 @@ invitations and member renames are not read.
 
 ## Live
 
+On desktop, allocation, the socket.io handshake and the WebSocket upgrade use the same
+HTTP/1.1 client for each connection (DEC-20270101-514265). Both chat and calls use its
+proxy and bypass settings, including the proxy environment variables and supported macOS
+and Windows settings. A failed tunnel stays failed. The upgrade follows no redirects and
+checks the server's acceptance key before passing the stream to tungstenite. Route checks
+use the connected peer, which may be the proxy. Media still takes its own path.
+
 Trouter v4: allocate (`/v4/a`), socket.io 0.9 handshake (with `cor_id` and `con_num`,
 else 400), WebSocket, `user.authenticate` with the Skype token, then a registrar POST
 for the endpoint, whose `registrationId` is the socket's `epid`. Two sockets, one registration

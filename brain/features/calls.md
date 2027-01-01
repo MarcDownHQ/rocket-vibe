@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+On desktop, Teams rings and call updates use the same proxy settings as chat requests. This applies to signalling only. Audio, video and shared screens use their own media connections (DEC-20270101-514265).
+
 A phone number, personal account or group without a named chat can still ring. Desktop and mobile keep the invitation under its own call ID when no chat can be derived. They show the caller, label groups and let the recipient decline even if the invitation has no usable answer. Answering uses the invitation directly. The call window has no chat button in this case. See [DEC-20270101-a7c2d5](../decisions/DEC-20270101-a7c2d5-teams-roomless-calls.md).
 
 Shared screens retain their proportions. Desktop fits the source inside 1920 × 1080. Android fits either orientation within a 1920-pixel long edge and a 1080-pixel short edge, following the captured region on Android 14 and later and display configuration changes on earlier versions. A lower selected quality or a limit from Teams still applies. Both senders ask WebRTC to preserve resolution when bandwidth falls. See [DEC-20270101-6e1975](../decisions/DEC-20270101-6e1975-teams-share-quality.md).
