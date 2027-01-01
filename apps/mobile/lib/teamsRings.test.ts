@@ -68,6 +68,17 @@ for (const evt of [115, 116]) {
   });
 }
 
+test('an invitation still rings at 50 seconds and pickup elsewhere ends it immediately', t => {
+  const { rings, actions, back } = setup(t);
+  rings.receive(back, event(107));
+  t.mock.timers.tick(50_000);
+  assert.equal(rings.read()?.messageId, 'c-1');
+  rings.receive(back, event(115));
+  assert.equal(rings.read(), null);
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(actions, ['ring Ada 60000', 'stop teams-1']);
+});
+
 test('returning at two seconds moves the ring and keeps the original deadline', t => {
   const { rings, actions, back, front } = setup(t);
   rings.receive(back, event(107));
@@ -79,7 +90,9 @@ test('returning at two seconds moves the ring and keeps the original deadline', 
   rings.foreground(null);
   assert.equal(rings.prompt(), null);
   assert.equal(actions.at(-1), 'ring Ada 58000');
-  t.mock.timers.tick(58_000);
+  t.mock.timers.tick(57_999);
+  assert.equal(rings.read()?.id, 'teams-1');
+  t.mock.timers.tick(1);
   assert.equal(actions.at(-1), 'stop teams-1');
   assert.equal(rings.read(), null);
 });

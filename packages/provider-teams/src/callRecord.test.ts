@@ -170,7 +170,9 @@ test('the foreground provider takes the original invitation and its record with 
   front.callSignal!(event);
   assert.equal(back.calls!.answerable!(ROOM), false);
   assert.equal(front.calls!.answerable!(ROOM), true);
-  mock.timers.tick(SERVER_RING_MS - 2000);
+  mock.timers.tick(57_999);
+  assert.equal(front.calls!.answerable!(ROOM), true);
+  mock.timers.tick(1);
   assert.equal(front.calls!.answerable!(ROOM), false);
   assert.deepEqual(steps(), ['0.000 rings: group, can be answered here', '60.000 end: by the app, no_answer']);
 });

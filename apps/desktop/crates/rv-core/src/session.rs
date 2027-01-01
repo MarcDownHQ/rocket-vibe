@@ -3910,6 +3910,33 @@ mod tests {
         pushed(json!({"evt": evt, "cp": base64::engine::general_purpose::STANDARD.encode(zip.finish().unwrap())}))
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn teams_rings_for_one_minute_unless_picked_up_earlier() {
+        let (session, _dir, _silent) = teams_session().await;
+        let advance = |seconds| tokio::time::advance(Duration::from_secs(seconds));
+        session.teams_call(&invite(&session, "first"));
+        let first = session.incoming_call().unwrap();
+        advance(50).await;
+        tokio::task::yield_now().await;
+        assert_eq!(session.incoming_call(), Some(first.clone()));
+        session.teams_call(&moved(115, "first"));
+        assert!(session.incoming_call().is_none());
+        assert!(!session.teams_call_answerable(&first.rid));
+
+        session.teams_call(&invite(&session, "second"));
+        let second = session.incoming_call().unwrap();
+        advance(59).await;
+        tokio::task::yield_now().await;
+        assert!(session.teams_call_answerable(&second.rid));
+        session.teams_call(&invite(&session, "second"));
+        assert_eq!(session.incoming_call(), Some(second.clone()));
+        advance(1).await;
+        tokio::task::yield_now().await;
+        assert!(session.incoming_call().is_none());
+        assert!(!session.teams_call_answerable(&second.rid));
+        session.shutdown();
+    }
+
     #[tokio::test]
     async fn teams_waiting_invitation_keeps_its_links_and_only_a_missed_one_notifies() {
         let (session, _dir, _silent) = teams_session().await;
