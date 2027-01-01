@@ -30,6 +30,7 @@ function setup(t: TestContext) {
     enabled: () => enabled,
     show: (ring, ms) => actions.push(`ring ${ring.callerName} ${ms}`),
     dismiss: id => actions.push('stop ' + id),
+    missed: ring => actions.push('missed ' + ring.messageId),
   });
   const source = (accountId = me) => {
     const received: DdpEvent[] = [];

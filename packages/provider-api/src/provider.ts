@@ -674,7 +674,7 @@ export interface Provider {
    */
   privateNote(event: DdpEvent): PrivateNoteData | null;
   /** A call starting or ending in a live event, for ringing (`lib/callRing.ts`). */
-  callSignal?(event: DdpEvent): import('./calls.ts').CallSignal | null;
+  callSignal?(event: DdpEvent, occupiedRooms?: ReadonlySet<string>): import('./calls.ts').CallSignal | null;
   /** Whether calls stopped reaching this account while it is otherwise connected. */
   callsLost?: { read: () => boolean; subscribe: (listener: () => void) => () => void };
   /** The room an event says to catch up again, for what it announces without telling; `null` for any other event. */

@@ -28,7 +28,7 @@ export function CallRingHost() {
   const { state } = useSession();
   const live = sync.phase === 'ready' && state.phase === 'connected' && sync.provider.callSignal !== undefined;
   const provider = live ? sync.provider : null;
-  const teams = Platform.OS === 'android' && provider?.identity.kind === 'teams' ? provider : null;
+  const teams = provider?.identity.kind === 'teams' ? provider : null;
   const ddp = live ? sync.ddp : null;
   const base = live ? sync.base : null;
   const client = live ? state.client : null;
@@ -65,10 +65,14 @@ export function CallRingHost() {
   }, []);
   useEffect(() => {
     if (!teams) return;
-    const update = () => teamsRings.foreground(AppState.currentState === 'active' ? teams : null);
+    const update = () => teamsRings.foreground(Platform.OS !== 'android' || AppState.currentState === 'active' ? teams : null);
     update();
     const listener = AppState.addEventListener('change', update);
-    return () => { listener.remove(); teamsRings.foreground(null); };
+    return () => {
+      listener.remove();
+      if (Platform.OS !== 'android') teamsRings.forget(teams);
+      teamsRings.foreground(null);
+    };
   }, [teams]);
   const prompt = useSyncExternalStore(teamsRings.subscribe, teamsRings.prompt);
   const ring = teams && active && prompt?.origin === teams.identity.origin && prompt.user === teams.identity.accountId ? prompt : null;

@@ -158,6 +158,7 @@ const refuse = (what: string) => () => Promise.reject(new TeamsError(`${what}_no
 const ringOwners = new WeakMap<DdpEvent, {
   origin: string;
   user: string;
+  rid: string;
   release(): { record: CallRecord; until: number } | null;
 }>();
 
@@ -280,14 +281,14 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   const invitations = new Map<string, MeetingJoin>();
   const meetings = new Map<string, string>();
   const answerable = new Map<string, TeamsAnswering>();
-  /** The room of the call ringing now, whose answer goes with the ring, and its record until it is answered. */
-  let ringing: { rid: string; call: string; message: string; record: CallRecord | null } | null = null;
+  const rings = new Map<string, { rid: string; call: string; message: string; record: CallRecord | null }>();
   const calls = teamsCalls(client, rooms, session.teamsTenantId ?? '', session.userId, listener instanceof TeamsTrouter ? {
     answerable, invitations,
     up: (handle) => listener.onUp(handle),
     prove: () => void listener.checkAlive(),
     answering: (room) => {
-      if (ringing?.rid !== room) return null;
+      const ringing = rings.get(room);
+      if (!ringing) return null;
       const { record } = ringing;
       ringing.record = null;
       return record;
@@ -313,10 +314,11 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     capabilities: TEAMS_CAPABILITIES,
     listCustomEmojis: () => client.customEmojis(),
     calls: { ...calls, decline: async (id: string) => {
-      if (ringing?.call === id) {
+      const ringing = rings.get(id);
+      if (ringing) {
         ringing.record?.end('by the user', 'declined');
         answerable.delete(ringing.rid);
-        ringing = null;
+        rings.delete(id);
       }
       const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link);
     } },
@@ -327,7 +329,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         return () => { for (const end of stop) end(); };
       },
     } } : {}),
-    callSignal: (event: DdpEvent) => {
+    callSignal: (event: DdpEvent, occupiedRooms?: ReadonlySet<string>) => {
       if (event.collection !== CALL_COLLECTION) return null;
       const signal = callSignal(event.args[0] as CallPush, session.userId);
       if (signal?.kind === 'rung-over' && signal.messageId) {
@@ -337,34 +339,44 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       if (signal?.kind === 'ring') {
         if (ended.has(signal.messageId)) return null;
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
+        const owner = ringOwners.get(event);
+        const sameAccount = owner?.origin === session.baseUrl && owner.user === session.userId;
+        const priorRoom = sameAccount ? owner.rid : signal.rid;
+        const other = rings.get(priorRoom);
+        const occupied = occupiedRooms?.has(priorRoom) || (other && other.message !== signal.messageId);
+        const rid = occupied ? TEAMS_RING_PREFIX + signal.messageId : priorRoom;
+        signal.callId = signal.rid = rid;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
-        if (ringing?.message !== signal.messageId) {
-          const owner = ringOwners.get(event);
-          const prior = owner?.origin === session.baseUrl && owner.user === session.userId ? owner.release() : null;
+        if (rings.get(rid)?.message !== signal.messageId) {
+          const prior = sameAccount ? owner.release() : null;
           const until = prior?.until ?? Date.now() + SERVER_RING_MS;
           const record = prior?.record ?? new CallRecord('incoming');
           if (!prior) record.step('rings', push.multiParty || push.thread !== null ? 'group' : '1:1', push.answer !== null ? 'can be answered here' : 'cannot be answered here');
           const rung = { rid: signal.rid, call: signal.callId, message: signal.messageId, record };
-          ringing = rung;
+          rings.set(rid, rung);
           const release = () => {
-            if (ringing !== rung) return null;
-            const pending = ringing.record;
-            ringing = null;
+            if (rings.get(rid) !== rung) return null;
+            const pending = rung.record;
+            rings.delete(rid);
             answerable.delete(rung.rid);
             declines.delete(rung.call);
             ringOwners.delete(event);
             return pending ? { record: pending, until } : null;
           };
-          ringOwners.set(event, { origin: session.baseUrl, user: session.userId, release });
+          ringOwners.set(event, { origin: session.baseUrl, user: session.userId, rid, release });
           const unanswered = setTimeout(() => release()?.record.end('by the app', 'no_answer'), until - Date.now());
           (unanswered as { unref?: () => void }).unref?.();
         }
-      } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
-        ringing.record?.end('by Teams', 'stopped ringing');
-        declines.delete(ringing.call);
-        answerable.delete(ringing.rid);
-        ringing = null;
+      } else if (signal?.kind === 'rung-over') {
+        for (const ringing of rings.values()) {
+          if (signal.messageId && signal.messageId !== ringing.message) continue;
+          ringing.record?.end('by Teams', 'stopped ringing');
+          declines.delete(ringing.call);
+          answerable.delete(ringing.rid);
+          rings.delete(ringing.rid);
+          break;
+        }
       }
       return signal;
     },
