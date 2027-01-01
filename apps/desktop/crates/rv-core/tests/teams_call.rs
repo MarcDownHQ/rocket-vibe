@@ -186,6 +186,13 @@ const SHARING: &str = "v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 
     m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\n\
     a=rtpmap:102 H264/90000\r\na=sendonly\r\n";
 
+/// A media server's offer: a screen's section and the data channel its requests go on.
+const SERVER: &str = "v=0\r\no=- 1 0 IN IP4 127.0.0.1\r\ns=session\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n\
+    m=audio 3480 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=sendrecv\r\n\
+    m=video 3480 UDP/TLS/RTP/SAVPF 102\r\na=label:applicationsharing-video\r\na=mid:4\r\n\
+    a=rtpmap:102 H264/90000\r\na=sendrecv\r\na=x-source-streamid:212\r\n\
+    m=x-data 3480 RTP/SAVP 127\r\na=mid:5\r\na=sendrecv\r\na=label:data\r\na=x-source-streamid:213\r\n";
+
 impl Call {
     /// A call Bob picked up, his name known, and its pushes' callback.
     async fn with_bob() -> (Self, Value) {
@@ -840,6 +847,90 @@ async fn a_share_a_hosted_call_cannot_announce_ends_and_says_so() {
     call.until(|s| s.share() == Share::On).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(call.voice.snapshot().share(), Share::On, "announced in time, it stays");
+}
+
+#[tokio::test]
+async fn in_a_hosted_call_a_share_is_asked_for_until_it_plays() {
+    let (call, teams, line) = Call::idle(|request| match request.path() {
+        "/placed/video" => respond(500, ""),
+        _ => service(request),
+    })
+    .await;
+    join(&teams, &call.voice, "Team", "19:x", Joining::Channel, line).await.unwrap();
+    let joined = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.pick_up(&joined, "placed").await;
+    let links = json!({"controlVideoStreaming": format!("{HOST}/placed/video")});
+    call.push(&joined, "call/mediaAcknowledgement", json!({"mediaAcknowledgement": {"links": links}}));
+    call.offered(&joined, SERVER, "server");
+    call.asked("/placed/server", 1).await;
+    let sharing = |source: u32, on: bool| {
+        let direction = if on { "sendonly" } else { "inactive" };
+        json!({"details": {"displayName": "x"}, "endpoints": {"x": {"call": {"mediaStreams": [
+            {"type": "video", "label": "applicationsharing-video", "sourceId": source, "direction": direction}]}}}})
+    };
+    let asked = || -> Vec<i64> {
+        let requests = call.server.requests();
+        let video = requests.iter().filter(|r| r.path() == "/placed/video").map(body);
+        video.map(|b| b["controlVideoStreaming"]["controlInfo"]["sourceId"].as_i64().unwrap()).collect()
+    };
+    let came = async |pictures: u32, packets: u32| {
+        call.voice.select_input(&format!("screen:{pictures}:{packets}")).await;
+    };
+
+    call.roster(&joined, json!({BOB: sharing(9, true)}));
+    call.asked("/placed/video", 1).await;
+    came(0, 0).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(asked(), [9, 9], "the link's refusal stops nothing");
+
+    call.roster(&joined, json!({CARL: sharing(12, true)}));
+    call.until(|s| screens(s).len() == 1 && s.participants.iter().any(|p| p.screen && p.identity == CARL)).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(asked(), [9, 9, -1, 12, 12], "only the newest is asked for");
+
+    came(1, 30).await;
+    tokio::time::sleep(Duration::from_millis(5000)).await;
+    assert_eq!(asked().len(), 5, "a picture came");
+}
+
+#[tokio::test]
+async fn in_a_hosted_call_the_servers_wish_for_a_fresh_picture_is_obeyed() {
+    let (call, joined) = Call::hosted(true).await;
+    let first = call.asked("/api/v2/epconv", 1).await;
+    let endpoint = first["participants"]["from"]["endpointId"].as_str().unwrap().to_owned();
+    call.offered(&joined, SERVER, "server");
+    call.asked("/placed/server", 1).await;
+    call.shares("window:7").await;
+    call.until(|s| s.share() == Share::On).await;
+    call.roster(
+        &joined,
+        json!({ME: {"endpoints": {&endpoint: {"call": {"mediaStreams": [
+            {"type": "video", "label": "applicationsharing-video", "sourceId": 612, "direction": "sendonly"}]}}}},
+            BOB: member("Bob", false)}),
+    );
+    call.until(|s| s.participants.len() > 1).await;
+    let mut data = call.voice.data();
+    let mut told = async || {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let heard = std::iter::from_fn(|| data.try_recv().ok());
+        heard.map(|data| String::from_utf8(data).unwrap()).collect::<Vec<_>>()
+    };
+    let wish = |sequence: u32, stream: u32, format: &str| {
+        let info = json!([{"control": 0, "sourceId": stream, "fmtParams": format}]);
+        let control = json!({"sequenceNumber": sequence, "controlInfo": info});
+        call.push(&joined, "call/controlVideoStreaming", json!({"controlVideoStreaming": control}));
+    };
+    let format = "KeyFrame=1;max-fs=3600;max-fps=1500;max-br=900";
+    wish(6, 600, format);
+    for _ in 0..3 {
+        wish(7, 612, format);
+    }
+    wish(8, 612, format);
+    assert_eq!(told().await, ["wanted Some(3600) Some(15) Some(900) true"], "complete pictures are kept apart");
+    assert_eq!(told().await, ["wanted Some(3600) Some(15) Some(900) true"]);
+    wish(9, 612, "max-fs=0");
+    assert_eq!(told().await, ["wanted Some(0) None None false"]);
+    assert_eq!(call.voice.snapshot().share(), Share::On);
 }
 
 #[tokio::test]

@@ -7,7 +7,8 @@
 
 import type { IceServer } from '@rocket-vibe/provider-api/calls';
 import { pushedBody } from './gzip.ts';
-import type { Source, VideoSlot } from './datachannel.ts';
+import type { ScreenWish } from '@rocket-vibe/provider-api/calls';
+import { wishesOf, type Source, type VideoSlot } from './datachannel.ts';
 
 export type { Source, VideoSlot } from './datachannel.ts';
 
@@ -799,6 +800,12 @@ export function ownMid(layout: Layout, label: Label): string | null {
   return layout.described.find(([, mine]) => mine === label)?.[0] ?? null;
 }
 
+/** The stream id the media server gave this side's own camera or screen section. */
+export function ownStream(layout: Layout, label: Label): number | null {
+  const mid = ownMid(layout, label);
+  return (mid === null ? undefined : layout.streams.get(mid)) ?? null;
+}
+
 /** From what Teams was told to what is sent now, one change at a time, each with what it changed: the camera's first. */
 export function sendingSteps(told: Sending, now: Sending): [Sending, Label][] {
   const steps: [Sending, Label][] = [];
@@ -849,6 +856,8 @@ export type CallPushEvent =
   /** `crossed`: another negotiation was running, the offer worth sending again. */
   | { kind: 'rejected'; reason: string; crossed: boolean }
   | { kind: 'relinked'; links: LegLinks }
+  /** What the media server takes of this side's videos, by the stream id it gave each; a push can come twice, or after a newer one. */
+  | { kind: 'wishes'; sequence: number | null; wishes: [number, ScreenWish][] }
   | { kind: 'retargeted'; ok: boolean }
   | { kind: 'other' };
 
@@ -997,6 +1006,8 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
     const links = doc(transfer.links);
     return { kind: 'transferred', transfer: { target, transferor: transfer.transferor ?? null, context: transfer.transferContext ?? null, acceptance: httpsOf(links?.transferAcceptance), completion: httpsOf(links?.transferCompletion) } };
   }
+  const control = doc(body.controlVideoStreaming);
+  if (control !== null) return { kind: 'wishes', sequence: numberOf(control.sequenceNumber), wishes: wishesOf(control) };
   const picked = doc(body.callAcceptance);
   const accepted = picked ?? doc(body.mediaAnswer);
   if (accepted !== null) {

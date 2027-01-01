@@ -135,6 +135,9 @@ internal class JitsiSession(
   private val captures = HashMap<String, LocalCapture>()
   private val localTracks = HashMap<String, Pair<VideoSource, VideoTrack>>()
   private val senders = HashMap<String, RtpSender>()
+  /** What the media server of the current peer connection takes of this side's screen, and what its sender was last held to. */
+  private var ceiling = Ceiling()
+  private var held: Pair<Ceiling, Double>? = null
   /** What the provider was last told this side sends: camera, screen. */
   private var told = false to false
   /** Answers refused in a row, each answered by offering again. */
@@ -508,6 +511,7 @@ internal class JitsiSession(
     pc = null
     channel?.dispose(); channel = null
     senders.clear(); told = false to false; reoffers = 0; making = false; offering = false
+    ceiling = Ceiling(); held = null
     addedReceivers = 0
   }
 
@@ -836,6 +840,34 @@ internal class JitsiSession(
     }
   }
 
+  /** Keeps this side's shared screen to what the media server takes, with [fresh] a complete picture going at once. */
+  fun screenWanted(wanted: Ceiling, fresh: Boolean) {
+    ceiling = wanted
+    holdDown(fresh)
+  }
+
+  /** The screen sent within [ceiling], as its size and its sender change; an encoding that starts again begins with a complete picture. */
+  private fun holdDown(fresh: Boolean) {
+    val capture = captures[SCREEN] ?: return
+    val sender = senders[SCREEN]?.takeIf { localTracks[SCREEN] != null } ?: return
+    val next = ceiling to ceiling.scale(capture.width, capture.height)
+    if (!fresh && next == (held ?: (Ceiling() to 1.0))) return
+    held = next
+    fun set(on: Boolean) {
+      val parameters = sender.parameters
+      for (encoding in parameters.encodings) {
+        encoding.active = on
+        encoding.scaleResolutionDownBy = next.second
+        encoding.maxFramerate = ceiling.rate?.takeIf { it > 0 }
+        encoding.maxBitrateBps = ceiling.kilobits?.takeIf { it > 0 }?.let { (it * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+      }
+      if (!sender.setParameters(parameters)) Log.w("RocketVibeVoice", "jitsi: the screen's ceiling refused")
+    }
+    if (fresh && !ceiling.paused) set(false)
+    set(!ceiling.paused)
+    if (!ceiling.paused) capture.again()
+  }
+
   /** This side's video on the peer connection, or the screen on a session of its own, then the provider told what is sent. */
   private fun syncVideo() {
     pcmVideo?.let { video ->
@@ -853,6 +885,7 @@ internal class JitsiSession(
       } else current?.source?.let { if (screen.target == null) screen.target = it.capturerObserver }
     }
     attachVideo()
+    holdDown(false)
     val now = (localTracks[CAMERA] != null) to (if (screenApart) shared else localTracks[SCREEN] != null)
     if (now != told) {
       told = now
@@ -1041,6 +1074,8 @@ internal class JitsiSession(
     captures[SCREEN] = LocalCapture.screen(app, consent, width, height, fps, onPicture) {
       main.post { if (!closed && captures.remove(SCREEN)?.also { it.stop() } != null) { syncVideo(); onScreenStopped?.invoke() } }
     } ?: return false
+    ceiling = Ceiling()
+    captures[SCREEN]?.onSize = { main.post { if (!closed) holdDown(false) } }
     syncVideo()
     return true
   }
@@ -1269,7 +1304,7 @@ internal class JitsiSession(
     val own = localTracks[SCREEN]?.second?.id()
     val theirs = if (followed) shown().filterValues { it.kind == SCREEN }.keys else emptySet()
     p.getStats { report ->
-      if (followed) news.look(report.statsMap.values.map { Stat(it.id, it.type, it.members) }, own, theirs, SystemClock.elapsedRealtime())
+      if (followed) news.look(report.statsMap.values.map { Stat(it.id, it.type, it.members) }, own, theirs, SystemClock.elapsedRealtime(), hosted = channelLabel != null)
       val byTrack = tracks.entries.associate { it.value.id() to it.key }
       report.statsMap.values.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.forEach { s ->
         val endpoint = byTrack[s.members["trackIdentifier"] as? String] ?: return@forEach
@@ -1333,6 +1368,7 @@ internal class JitsiSession(
     gathering.clear(); renewal = Renewal.CHANGE; recovery.recovered()
     localTracks.values.forEach { (source, track) -> track.dispose(); source.dispose() }
     localTracks.clear(); senders.clear(); told = false to false; reoffers = 0; making = false; deferred = false
+    ceiling = Ceiling(); held = null
     addedReceivers = 0
     remoteVideos.clear(); videos = emptyList(); named.clear(); listed = false
     microphone = null

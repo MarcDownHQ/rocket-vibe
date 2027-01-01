@@ -116,6 +116,9 @@ class VoiceModule : Module() {
     AsyncFunction("sendData") { data: List<Int> ->
       VoiceEngine.sendData(ByteArray(data.size) { data[it].toByte() })
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("screenWanted") { blocks: Int?, rate: Int?, kilobits: Int?, fresh: Boolean ->
+      VoiceEngine.screenWanted(Ceiling(blocks, rate, kilobits), fresh)
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("connectPcm") { callId: String, address: String, title: String ->
       VoiceEngine.connectPcm(callId, address, title)
     }.runOnQueue(Queues.MAIN)

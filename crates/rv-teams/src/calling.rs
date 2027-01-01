@@ -8,7 +8,7 @@ use std::io::Read;
 use base64::Engine;
 use serde_json::{Value, json};
 
-pub use crate::datachannel::Source;
+pub use crate::datachannel::{Source, Wish};
 use crate::frames::Answering;
 
 /// The SDP dialect this client offers first; an answer or a new offer keeps the
@@ -264,6 +264,12 @@ pub enum CallEvent {
         crossed: bool,
     },
     Relinked(LegLinks),
+    /// What the media server takes of this side's videos, by the stream id it
+    /// gave each; a push can come twice, or after a newer one.
+    Wishes {
+        sequence: Option<i64>,
+        wishes: Vec<(i64, Wish)>,
+    },
     Retargeted {
         ok: bool,
     },
@@ -434,6 +440,13 @@ fn number(v: Option<&Value>) -> Option<u64> {
     }
 }
 
+pub(crate) fn decimal(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::String(s) => s.trim().parse().ok(),
+        v => v.as_f64(),
+    }
+}
+
 fn roster_update(body: &Value) -> Option<RosterUpdate> {
     let participants = body.get("participants")?.as_object()?;
     let changes = participants
@@ -524,6 +537,10 @@ pub fn call_event(envelope: &Value) -> CallEvent {
             })),
             None => CallEvent::Other,
         };
+    }
+    if let Some(control) = body.get("controlVideoStreaming") {
+        let sequence = number(control.get("sequenceNumber")).and_then(|n| i64::try_from(n).ok());
+        return CallEvent::Wishes { sequence, wishes: Wish::all(control) };
     }
     let early = body.get("callAcceptance").is_none();
     if let Some(accepted) = body.get("callAcceptance").or_else(|| body.get("mediaAnswer")).filter(|a| a.is_object()) {

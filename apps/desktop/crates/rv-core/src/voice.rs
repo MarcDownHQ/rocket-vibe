@@ -507,6 +507,8 @@ struct Inner {
     local_answers: broadcast::Sender<String>,
     /// What arrives on an external call's data channel.
     data: broadcast::Sender<Vec<u8>>,
+    /// The pictures and packets that came of the screen a media server sends.
+    shared_screen: tokio::sync::watch::Sender<(u64, u64)>,
     records: Mutex<Records>,
     /// How often this side left, a call still being prepared included.
     leaves: tokio::sync::watch::Sender<u64>,
@@ -660,6 +662,7 @@ impl VoiceController {
                 local_offer: tokio::sync::watch::channel(None).0,
                 local_answers: broadcast::channel(8).0,
                 data: broadcast::channel(64).0,
+                shared_screen: tokio::sync::watch::channel((0, 0)).0,
                 records: Mutex::default(),
                 leaves: tokio::sync::watch::channel(0).0,
             }),
@@ -900,6 +903,17 @@ impl VoiceController {
     /// What arrives on the external call's data channel from now on.
     pub fn data(&self) -> broadcast::Receiver<Vec<u8>> {
         self.inner.data.subscribe()
+    }
+
+    /// What a media server wants of this side's shared screen ([`Command::ScreenWanted`]).
+    pub async fn screen_wanted(&self, blocks: Option<u32>, rate: Option<u32>, bits: Option<u32>, fresh: bool) {
+        self.command(Command::ScreenWanted { blocks, rate, bits, fresh }).await;
+    }
+
+    /// The pictures and the packets that came of the others' shared screen, told
+    /// about every second while a media server is asked for one.
+    pub fn shared_screen(&self) -> tokio::sync::watch::Receiver<(u64, u64)> {
+        self.inner.shared_screen.subscribe()
     }
 
     /// The videos the other side of an external call sends now.
@@ -1383,6 +1397,9 @@ impl Inner {
                     if let Some(record) = &self.records.lock().unwrap().current {
                         record.sample(&sample, !s.snapshot.microphone);
                     }
+                }
+                Event::SharedScreen { pictures, packets } => {
+                    self.shared_screen.send_replace((pictures, packets));
                 }
                 Event::MediaState { state } => self.record("media connection", &[Fact::Word(state.as_str())]),
                 Event::State { state } => s.snapshot.state = state,

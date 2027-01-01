@@ -629,7 +629,7 @@ function vetShares(voice: NonNullable<typeof VoiceNative>): void {
 }
 
 /** The voice engine's microphone and video, for a call whose signalling the app speaks (Teams): its later offers and a refused one, what this side sends, whose the other side's videos are, and its data channel. */
-function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'shareAccepted' | 'shareEnded' | 'offerRejected' | 'offerAgain' | 'signalling' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
+function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCallEngine, 'offers' | 'screenWanted' | 'shareAccepted' | 'shareEnded' | 'offerRejected' | 'offerAgain' | 'signalling' | 'newOffer' | 'microphone' | 'setMicrophone' | 'spoken' | 'sending' | 'sent' | 'videos' | 'sendData' | 'data' | 'media'> {
   return {
     media: (listener) => {
       const sub = voice.addListener('media', listener);
@@ -681,6 +681,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
     },
     videos: (videos) => voice.remoteVideos(videos),
     sendData: (data) => voice.sendData(Array.from(data)),
+    screenWanted: async ({ blocks, rate, bits, fresh }) => voice.screenWanted?.(blocks, rate, bits, fresh),
     data: (listener) => {
       const sub = voice.addListener('data', ({ data }) => listener(Uint8Array.from(data)));
       return () => sub.remove();

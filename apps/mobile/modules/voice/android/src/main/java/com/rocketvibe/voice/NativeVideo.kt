@@ -39,15 +39,34 @@ internal object NativeVideo {
 /**
  * This side's camera or screen in a native call. It outlives a media session:
  * its frames go to [target], the video source of the current peer
- * connection's factory, and to the previews drawing it.
+ * connection's factory, and to the previews drawing it. With [repeats] its last
+ * picture goes again while nothing new comes: Android gives none of a still
+ * screen, of which whoever joins then would see nothing.
  */
 internal class LocalCapture private constructor(
   private val capturer: VideoCapturer,
   private val helper: SurfaceTextureHelper,
   private var onPicture: (() -> Unit)?,
+  private val repeats: Boolean,
 ) : CapturerObserver, VideoFeed {
   @Volatile private var started = false
   private val sinks = CopyOnWriteArraySet<VideoSink>()
+  /** When the last picture was taken, in nanoseconds; on the capture's thread, as what follows. */
+  private var taken = 0L
+  private val repeat = object : Runnable {
+    override fun run() {
+      if (!started) return
+      if (System.nanoTime() - taken >= STILL_MS * 1_000_000) helper.forceFrame()
+      helper.handler.postDelayed(this, STILL_MS)
+    }
+  }
+
+  @Volatile var width = 0
+    private set
+  @Volatile var height = 0
+    private set
+  /** Called when the pictures change size, the phone turned. */
+  @Volatile var onSize: (() -> Unit)? = null
 
   @Volatile var target: CapturerObserver? = null
     set(value) {
@@ -66,16 +85,32 @@ internal class LocalCapture private constructor(
   }
 
   override fun onFrameCaptured(frame: VideoFrame) {
-    onPicture?.let { onPicture = null; it() }
-    target?.onFrameCaptured(frame)
-    sinks.forEach { it.onFrame(frame) }
+    onPicture?.let {
+      onPicture = null
+      it()
+      if (repeats) helper.handler.postDelayed(repeat, STILL_MS)
+    }
+    // A picture given again keeps its first time, by which the encoder would drop it.
+    val shown = if (!repeats || frame.timestampNs > taken) frame else VideoFrame(frame.buffer, frame.rotation, System.nanoTime())
+    taken = shown.timestampNs
+    if (shown.rotatedWidth != width || shown.rotatedHeight != height) {
+      width = shown.rotatedWidth
+      height = shown.rotatedHeight
+      onSize?.invoke()
+    }
+    target?.onFrameCaptured(shown)
+    sinks.forEach { it.onFrame(shown) }
   }
+
+  /** The last picture once more, now. */
+  fun again() { helper.handler.post { if (started) helper.forceFrame() } }
 
   override fun addSink(sink: VideoSink) { sinks.add(sink) }
   override fun removeSink(sink: VideoSink) { sinks.remove(sink) }
 
   fun stop() {
     target = null
+    helper.handler.removeCallbacks(repeat)
     runCatching { capturer.stopCapture() }
     capturer.dispose()
     helper.dispose()
@@ -83,9 +118,12 @@ internal class LocalCapture private constructor(
   }
 
   companion object {
+    /** How long a screen may stay still before its last picture goes again. */
+    private const val STILL_MS = 1000L
+
     private fun start(app: Context, name: String, capturer: VideoCapturer, width: Int, height: Int, fps: Int, onPicture: (() -> Unit)? = null): LocalCapture? {
       val helper = SurfaceTextureHelper.create(name, NativeVideo.egl.eglBaseContext) ?: return null.also { capturer.dispose() }
-      val capture = LocalCapture(capturer, helper, onPicture)
+      val capture = LocalCapture(capturer, helper, onPicture, repeats = name == "screen")
       return runCatching {
         capturer.initialize(helper, app, capture)
         capturer.startCapture(width, height, fps)

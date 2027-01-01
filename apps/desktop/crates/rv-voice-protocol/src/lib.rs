@@ -57,6 +57,15 @@ pub struct IceServerSpec {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
+    /// What a media server wants of this side's shared screen: at most `blocks`
+    /// squares of 16 pixels a side (none: paused) and `rate` pictures a second,
+    /// and with `fresh` a complete picture at once.
+    ScreenWanted {
+        blocks: Option<u32>,
+        rate: Option<u32>,
+        bits: Option<u32>,
+        fresh: bool,
+    },
     /// Join a LiveKit room with a grant's signalling URL and token.
     Connect {
         url: String,
@@ -292,6 +301,13 @@ impl std::fmt::Debug for Command {
                 .field("attendee_id", attendee_id)
                 .finish_non_exhaustive(),
             Self::ConnectExternal { .. } => f.write_str("ConnectExternal"),
+            Self::ScreenWanted { blocks, rate, bits, fresh } => f
+                .debug_struct("ScreenWanted")
+                .field("blocks", blocks)
+                .field("rate", rate)
+                .field("bits", bits)
+                .field("fresh", fresh)
+                .finish(),
             Self::SendData { data } => f.debug_struct("SendData").field("data", &data.len()).finish(),
             Self::RemoteOffer { .. } => f.write_str("RemoteOffer"),
             Self::RemoteAnswer { .. } => f.write_str("RemoteAnswer"),
@@ -576,6 +592,12 @@ pub enum Event {
     },
     MediaState {
         state: MediaState,
+    },
+    /// In a call a media server carries, about every second while the others'
+    /// shared screen is asked for: what came of it since the connection opened.
+    SharedScreen {
+        pictures: u64,
+        packets: u64,
     },
     /// What a call carried natively lets this side send, once joined. A LiveKit
     /// room never says: it sends both.
