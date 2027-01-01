@@ -333,8 +333,8 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   (`details/native_rooms.rs` sends `UpdateRoom.voice` only then). Camera and screen buttons
   on the voice page (green when on); a camera fills its tile; while
   someone shares, the stage fills the page and the people go in a narrow column at its right.
-  Each video view is a `gtk::Picture` polling `frame()` 25 times a second while mapped, a
-  `gdk::MemoryTexture` per new frame (`video_view`, `video_box`). Toasts say when there is
+  Each mapped `gtk::Picture` polls `frame()` every 40 ms, or every 20 ms for a remote
+  Teams screen. A new frame gets a `gdk::MemoryTexture` (`video_view`, `video_box`). Toasts say when there is
   no camera or the screen could not be shared. On Windows the settings' "Voice" category has
   "Include the call in a shared screen's sound" (`voice-share-call` in the config dir) and
   the noise remover. As in Discord: the people are tiles sharing the page at 16:9

@@ -274,6 +274,8 @@ can withdraw a screen before the next offer arrives. Group subscriptions
 track the presenter and media kind as well as the source ID. A terminated
 video reader can be replaced when a stream ID returns.
 
+The desktop and mobile Teams meeting subscriptions allow up to 3000 hundredths of a frame per second and 244800 macroblocks per second, enough for 30 pictures of 8160 blocks. This is a receive ceiling. The presenter’s selected quality and Teams’ sending limits still apply. The desktop sidecar spaces incoming Teams screen frames by 33 ms. Cameras, local previews and other providers keep their existing intervals (DEC-20270101-47c473).
+
 Teams screen senders request WebRTC's maintain-resolution preference. Desktop
 applies the quality budget even before the first server limit. Android bounds
 each new capture size to 8160 blocks of 16 × 16 and updates the same projection

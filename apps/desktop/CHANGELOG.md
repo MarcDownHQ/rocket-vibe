@@ -21,6 +21,7 @@ section here.
 
 ### Fixed
 
+- Incoming Teams screen shares can now display up to 30 fps. Presenters can use the existing 30 fps choice for motion. The default stays at 15 fps.
 - Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
 - In GPUI, selecting draft text clears the chat selection and vice versa, so Copy uses the latest selection.
 

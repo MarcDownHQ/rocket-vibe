@@ -18,6 +18,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- Teams meetings can now receive shared screens at up to 30 fps when the presenter and connection support it.
 - Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
 
 - Incoming Teams calls can ring for up to a minute. Ringing still stops as soon as the caller hangs up or you answer elsewhere.
