@@ -18,6 +18,7 @@ section here.
 
 ### Fixed
 
+- Teams calls keep trying to renew the connection through a long outage. After reconnecting, the app checks whether the call ended while it was offline and closes it if it did.
 - Teams calls reach the app again within about a second when their connection drops. It used to take 20 seconds, during which a call could be missed. A connection about to expire is replaced before it ends.
 - If Teams calls have not been able to reach the app for 30 seconds, the account says "Calls are not reaching this app".
 - A Teams call now survives a change of network, such as from Wi-Fi to a cable or a VPN turned on. The call says "Reconnecting…" and comes back once the network does. It gives up after 70 seconds, or two minutes while Teams cannot be reached. It used to give up after about a minute even when it had no way to come back.
