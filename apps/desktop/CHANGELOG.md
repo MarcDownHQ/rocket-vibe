@@ -18,6 +18,7 @@ section here.
 
 ### Fixed
 
+- Teams calls from phone numbers, personal accounts and groups without a chat now ring. If you can’t answer on this device, you can still decline.
 - Teams screen shares preserve proportions up to 1920 × 1080 and favor text detail when bandwidth drops. Smoother playback keeps frames that arrive slightly early.
 - Teams calls keep trying to renew the connection through a long outage. After reconnecting, the app checks whether the call ended while it was offline and closes it if it did.
 - Teams calls reach the app again within about a second when their connection drops. It used to take 20 seconds, during which a call could be missed. A connection about to expire is replaced before it ends.

@@ -288,7 +288,10 @@ rings, `gp` being base64 JSON with `callNotification` (`from {id, displayName}`,
 (`conversationController`, `isMultiParty`), `groupContext` (null for a 1:1) and
 `debugContent.callId`; `evt` 115 (answered on another endpoint) and 116 (conversation
 over) carry `cp`, base64 gzip JSON whose `correlationId` is that call id
-(`frames::call_push`, `callPush`). After answering, the call's own events arrive on
+(`frames::call_push`, `callPush`). The clients remember ended IDs even when
+the invitation has not arrived yet. Without a chat they use `teams-ring:<callId>`
+to look up the original invitation and never use that key as a conversation link.
+After answering, the call's own events arrive on
 `/callAgent/<id>/...` paths (`rosterUpdate`, `conversationEnd`, `call/end`). Pushed requests (`3:` frames)
 are answered with the headers they named themselves with, events that ask for it are
 acknowledged, and a body zipped by header (`x-microsoft-skype-content-encoding`) or by its
