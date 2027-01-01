@@ -25,7 +25,7 @@ export const RING_MS = 40_000;
 export const RING_CHECK_MS = 5_000;
 const SEEN_KEPT = 200;
 
-export type IncomingCall = { messageId: string; rid: string; callId: string; callerId: string; callerName: string | null; until: number; rung?: boolean };
+export type IncomingCall = { messageId: string; rid: string; callId: string; callerId: string; callerName: string | null; until: number; group?: boolean; declineOnly?: boolean; rung?: boolean };
 
 export function callSignalOfMessage(message: LocalMessage): CallSignal | null {
   if (message.systemType === CALL_TYPE && message.callId !== null) {
@@ -74,6 +74,7 @@ export class CallRinger {
 
   async signal(signal: CallSignal): Promise<void> {
     if (signal.kind === 'rung-over') {
+      if (signal.messageId) remember(this.over, signal.messageId);
       if (this.current?.rung && (signal.messageId ?? this.current.messageId) === this.current.messageId) this.stop();
       return;
     }
@@ -81,7 +82,7 @@ export class CallRinger {
       if (this.current !== null || this.seen.has(signal.messageId) || this.over.has(signal.messageId) || signal.callerId === this.deps.me) return;
       remember(this.seen, signal.messageId);
       const until = this.deps.now() + SERVER_RING_MS;
-      this.current = { messageId: signal.messageId, rid: signal.rid, callId: signal.callId, callerId: signal.callerId, callerName: signal.callerName, until, rung: true };
+      this.current = { messageId: signal.messageId, rid: signal.rid, callId: signal.callId, callerId: signal.callerId, callerName: signal.callerName, group: signal.group, declineOnly: signal.declineOnly, until, rung: true };
       this.timers.push(this.deps.schedule(() => this.stop(), SERVER_RING_MS));
       this.emit();
       return;

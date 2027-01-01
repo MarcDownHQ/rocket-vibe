@@ -604,7 +604,8 @@ export function VoiceRingHost() {
  * Accept. The scrim and Back leave it ringing until an explicit response or
  * remote cancellation, expiry or account teardown removes the active ring.
  */
-export function IncomingCallPrompt({ c, client, callerId, caller, onAccept, onDecline }: {
+export function IncomingCallPrompt({ c, client, callerId, caller, label, declineOnly, onAccept, onDecline }: {
+  label?: string; declineOnly?: boolean;
   c: Colors; client: RestClient | null; callerId: string; caller: string;
   onAccept: () => void; onDecline: () => void;
 }) {
@@ -617,16 +618,16 @@ export function IncomingCallPrompt({ c, client, callerId, caller, onAccept, onDe
             <SpeakingAvatar c={c} client={client} uid={callerId} name={caller} speaking size={84} radius={28} />
           )}
           <Text style={[styles.incomingName, { color: c.text }]} numberOfLines={1}>{caller}</Text>
-          <Text style={[styles.incomingLabel, { color: c.dimmed }]}>{t('voice.incoming')}</Text>
+          <Text style={[styles.incomingLabel, { color: c.dimmed }]}>{label ?? t('voice.incoming')}</Text>
           <View style={styles.incomingActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('voice.decline')} onPress={onDecline}
               style={[styles.answer, { backgroundColor: c.danger }]}>
               <Icon name="call-stop" size={28} color={c.onAccent} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('voice.accept')} onPress={onAccept}
+            {!declineOnly && <Pressable accessibilityRole="button" accessibilityLabel={t('voice.accept')} onPress={onAccept}
               style={[styles.answer, { backgroundColor: c.online }]}>
               <Icon name="call-start" size={28} color={c.onAccent} />
-            </Pressable>
+            </Pressable>}
           </View>
         </View>
       </View>

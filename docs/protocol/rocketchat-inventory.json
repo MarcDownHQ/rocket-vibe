@@ -4945,37 +4945,37 @@
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 279,
+      "line": 280,
       "kind": "call:GET",
       "surface": "'video-conference.capabilities'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 279,
+      "line": 280,
       "kind": "endpoint",
       "surface": "video-conference.capabilities"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 328,
+      "line": 329,
       "kind": "call:GET",
       "surface": "'video-conference.info'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 328,
+      "line": 329,
       "kind": "endpoint",
       "surface": "video-conference.info"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 352,
+      "line": 353,
       "kind": "call:POST",
       "surface": "'video-conference.cancel'"
     },
     {
       "file": "apps/mobile/lib/call.ts",
-      "line": 352,
+      "line": 353,
       "kind": "endpoint",
       "surface": "video-conference.cancel"
     },
@@ -6163,37 +6163,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3305,
+      "line": 3308,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3306,
+      "line": 3309,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3308,
+      "line": 3311,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3309,
+      "line": 3312,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3310,
+      "line": 3313,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3311,
+      "line": 3314,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

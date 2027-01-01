@@ -47,8 +47,8 @@ test('a ring rings on its 1:1 or its group conversation, never my own', () => {
   const me = '8:orgid:f1c9871e-4fe6-43b1-aa6f-5151f41cb073';
   const ring = { kind: 'ring' as const, callId: 'c1', callerMri: '8:orgid:e91438dc-73eb-4dd2-9689-2d77b9bd5fcc', callerName: 'Fairouz', reject: null, multiParty: false, thread: null, answer: null };
   const oneOnOne = '19:e91438dc-73eb-4dd2-9689-2d77b9bd5fcc_f1c9871e-4fe6-43b1-aa6f-5151f41cb073@unq.gbl.spaces';
-  assert.deepEqual(callSignal(ring, me), { kind: 'ring', rid: oneOnOne, messageId: 'c1', callId: oneOnOne, callerId: ring.callerMri, callerName: 'Fairouz' });
-  assert.equal(callSignal({ ...ring, multiParty: true }, me), null, 'a group call the push names no conversation for');
+  assert.deepEqual(callSignal(ring, me), { kind: 'ring', rid: oneOnOne, messageId: 'c1', callId: oneOnOne, callerId: ring.callerMri, callerName: 'Fairouz', group: false, declineOnly: true });
+  assert.deepEqual(callSignal({ ...ring, multiParty: true }, me), { kind: 'ring', rid: 'teams-ring:c1', messageId: 'c1', callId: 'teams-ring:c1', callerId: ring.callerMri, callerName: 'Fairouz', group: true, declineOnly: true });
   assert.equal(callSignal({ ...ring, multiParty: true, thread: '19:g@thread.v2' }, me)?.kind, 'ring');
   assert.equal(callSignal({ ...ring, callerMri: me }, me), null);
   assert.deepEqual(callSignal({ kind: 'moved', callId: null, conversation: null }, me), { kind: 'rung-over' });

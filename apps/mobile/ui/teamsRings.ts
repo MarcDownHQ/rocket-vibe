@@ -7,11 +7,18 @@ import { VoiceNative } from '../modules/voice/index.ts';
 import { translateCurrent } from './i18n.ts';
 import { disabledServers } from './disabledServerStore.ts';
 
+export function teamsCaller(ring: { callerName: string | null; group?: boolean; declineOnly?: boolean }) {
+  const name = ring.callerName || translateCurrent('voice.unknownCaller');
+  const label = ring.group ? translateCurrent('voice.groupCall') : translateCurrent('voice.incoming');
+  return { name, label: ring.declineOnly ? label + ' · ' + translateCurrent('voice.declineOnly') : label };
+}
+
 export const teamsRings = new TeamsRings({
   id: () => 'teams-' + Crypto.randomUUID(),
   enabled: origin => Background?.accounts().includes(origin) === true && !disabledServers().has(origin),
   show: (ring, remaining) => {
-    void VoiceNative?.ringTeams?.(ring.id, ring.callerName || translateCurrent('voice.incoming'), remaining).catch(() => {});
+    const { name, label } = teamsCaller(ring);
+    void VoiceNative?.ringTeams?.(ring.id, name, remaining, !!ring.declineOnly, label).catch(() => {});
   },
   dismiss: id => { void VoiceNative?.dismissRing(id).catch(() => {}); },
 });

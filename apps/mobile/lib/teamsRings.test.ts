@@ -12,6 +12,7 @@ const caller = '8:orgid:caller';
 const event = (evt: number, id = 'c-1') => {
   const cp = evt === 107 ? {
     callNotification: { from: { id: caller, displayName: 'Ada' }, links: { attach: 'https://x/attach' } },
+    conversationInvitation: { conversationController: 'https://x/conv' },
     debugContent: { callId: id },
   } : { correlationId: id };
   const push = callPush({ body: { evt, cp: gzipSync(JSON.stringify(cp)).toString('base64') } });

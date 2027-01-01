@@ -128,7 +128,7 @@ export type CallSignal =
   | { kind: 'call'; rid: string; messageId: string; callId: string; authorId: string; ts: number }
   | { kind: 'over'; messageId: string }
   /** A call the server rang this app with itself (Teams): no message to check. */
-  | { kind: 'ring'; rid: string; messageId: string; callId: string; callerId: string; callerName: string | null }
+  | { kind: 'ring'; rid: string; messageId: string; callId: string; callerId: string; callerName: string | null; group?: boolean; declineOnly?: boolean }
   /** The call the server rang stopped ringing here (Teams: answered elsewhere or over): the one `messageId` names, else whichever rings. */
   | { kind: 'rung-over'; messageId?: string };
 

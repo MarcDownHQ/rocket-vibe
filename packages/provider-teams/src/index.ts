@@ -22,7 +22,7 @@ import { TeamsClient } from './client.ts';
 import { TeamsMessageActions, TeamsOutbox } from './outbox.ts';
 import { TeamsMentionSearch } from './mentions.ts';
 import { TeamsUploadQueue } from './uploads.ts';
-import { teamsCalls, meetingLink, meetingRoster } from './calls.ts';
+import { TEAMS_RING_PREFIX, teamsCalls, meetingLink, meetingRoster } from './calls.ts';
 import { NOTES_CREATED, NOTES_SAVE_CONFLICT, notesEdit, notesPage, notesSubmit, followNotes, readNotes, type NotesPage, type NotesText } from './notes.ts';
 import { TEAMS_EVENTS, TEAMS_HISTORY_PAGE, THREAD_COUNTERS, TeamsRooms, TeamsSync, TeamsThreads, TeamsTranslator, historyMessages } from './sync.ts';
 import { EVERYONE, SELF_CHAT, TeamsDirectory, channelRoom, chatRoom, conversationOf, conversationTopic, deleted, isChannel, isGraphShare, isGroupChat, mriOf, newOneOnOne, oneOnOneId, people, profileFields, rootOf, rosterPage, searchHits, str, toMessage } from './translate.ts';
@@ -305,6 +305,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
   } : undefined);
   /** The `reject` link of each ringing call, by the call id the prompt declines. */
   const declines = new Map<string, string>();
+  const ended = new Set<string>();
 
   return {
     identity: { kind: 'teams', origin: session.baseUrl, accountId: session.userId, instanceId: null, generation: null },
@@ -329,7 +330,12 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;
       const signal = callSignal(event.args[0] as CallPush, session.userId);
+      if (signal?.kind === 'rung-over' && signal.messageId) {
+        ended.add(signal.messageId);
+        if (ended.size > 200) ended.delete(ended.values().next().value!);
+      }
       if (signal?.kind === 'ring') {
+        if (ended.has(signal.messageId)) return null;
         const push = event.args[0] as Extract<CallPush, { kind: 'ring' }>;
         if (push.reject) declines.set(signal.callId, push.reject);
         if (push.answer !== null) answerable.set(signal.rid, push.answer);
@@ -356,6 +362,7 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
         }
       } else if (signal?.kind === 'rung-over' && ringing !== null && (signal.messageId ?? ringing.message) === ringing.message) {
         ringing.record?.end('by Teams', 'stopped ringing');
+        declines.delete(ringing.call);
         answerable.delete(ringing.rid);
         ringing = null;
       }
@@ -587,7 +594,12 @@ export function describeTeamsError(error: unknown, authenticated: boolean): Prov
 export function callSignal(push: CallPush, me: string): CallSignal | null {
   if (push.kind === 'moved') return push.callId === null ? { kind: 'rung-over' } : { kind: 'rung-over', messageId: push.callId };
   if (push.callerMri === me) return null;
-  const rid = push.thread ?? (push.multiParty ? null : oneOnOneId(me, push.callerMri));
-  if (rid === null) return null;
-  return { kind: 'ring', rid, messageId: push.callId, callId: rid, callerId: push.callerMri, callerName: push.callerName };
+  const rid = push.thread ?? (push.multiParty ? null : oneOnOneId(me, push.callerMri)) ?? TEAMS_RING_PREFIX + push.callId;
+  const number = push.callerMri.startsWith('4:') ? push.callerMri.slice(2) : '';
+  const name = push.callerName?.trim() || null;
+  const callerName = number && !name?.includes(number) ? (name ? name + ' (' + number + ')' : number) : name;
+  return {
+    kind: 'ring', rid, messageId: push.callId, callId: rid, callerId: push.callerMri, callerName,
+    group: push.multiParty || push.thread !== null, declineOnly: push.answer === null,
+  };
 }

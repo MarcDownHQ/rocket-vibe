@@ -236,6 +236,7 @@ export function callGone(voice: { snapshot(): EngineRoom; addListener(event: 'ch
  * none is known.
  */
 export function callRoom(callId: string, rid: string | undefined): string | null {
+  if (rid?.startsWith('teams-ring:')) return null;
   if (rid !== undefined && rid !== '') return rid;
   const channel = callId.startsWith('mmcalls:') ? callId.slice('mmcalls:'.length) : '';
   return channel === '' ? null : channel;
