@@ -157,3 +157,20 @@ test('a ring leaves a record, whoever ends it', async () => {
   assert.deepEqual(await ends((provider) => provider.callSignal!({ collection: CALL_COLLECTION, eventKey: '', args: [{ kind: 'moved', callId: 'c1', conversation: null }] })), [rang, '0.000 end: by Teams, stopped ringing']);
   assert.deepEqual(await ends(() => mock.timers.tick(SERVER_RING_MS)), [rang, '45.000 end: by the app, no_answer']);
 });
+
+test('the foreground provider takes the original invitation and its record with the remaining time', () => {
+  const back = createTeamsProvider(SESSION, { onTokenRejected: null }, () => 'id');
+  const front = createTeamsProvider(SESSION, { onTokenRejected: null }, () => 'id');
+  const event = { collection: CALL_COLLECTION, eventKey: '', args: [{
+    kind: 'ring', callId: 'c1', callerMri: THEM, callerName: 'Zed Quill', reject: null, multiParty: false, thread: ROOM, answer: {},
+  }] };
+  back.callSignal!(event);
+  assert.equal(back.calls!.answerable!(ROOM), true);
+  mock.timers.tick(2000);
+  front.callSignal!(event);
+  assert.equal(back.calls!.answerable!(ROOM), false);
+  assert.equal(front.calls!.answerable!(ROOM), true);
+  mock.timers.tick(SERVER_RING_MS - 2000);
+  assert.equal(front.calls!.answerable!(ROOM), false);
+  assert.deepEqual(steps(), ['0.000 rings: group, can be answered here', '45.000 end: by the app, no_answer']);
+});
