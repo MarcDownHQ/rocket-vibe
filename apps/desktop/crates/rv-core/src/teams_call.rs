@@ -19,6 +19,7 @@ use crate::teams::sync::TeamsSync;
 use crate::voice::{Attempt, VoiceController, VoiceError};
 use rv_provider::rest::RestError;
 
+mod awake;
 mod running;
 
 use running::carry;
