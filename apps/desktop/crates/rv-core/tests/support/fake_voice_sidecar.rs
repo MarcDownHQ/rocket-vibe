@@ -154,6 +154,8 @@ fn main() {
     let mut up_front = false;
     let mut waiting = false;
     let mut unreachable = false;
+    let microphone =
+        std::env::args_os().nth(2).map(|path| std::fs::File::options().read(true).write(true).open(path).unwrap());
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(command) = serde_json::from_str::<Command>(&line) else {
@@ -190,6 +192,9 @@ fn main() {
                 publish(&me, &peer, &listed);
             }
             Command::ConnectExternal { identity, video, video_up_front, .. } => {
+                if let Some(device) = &microphone {
+                    device.try_lock().expect("another call still owns the microphone");
+                }
                 url = "external".to_owned();
                 up_front = video_up_front;
                 me.identity = identity;

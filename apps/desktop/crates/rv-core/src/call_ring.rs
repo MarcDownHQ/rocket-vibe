@@ -303,6 +303,30 @@ mod tests {
     }
 
     #[test]
+    fn a_ring_during_a_call_offers_a_switch_and_notifies_only_if_missed() {
+        let call = IncomingCall {
+            message_id: "second".into(),
+            rid: "teams-ring:second".into(),
+            call_id: "teams-ring:second".into(),
+            caller_id: "8:orgid:caller".into(),
+            caller_name: Some("Camille".into()),
+            until: 45_000,
+            decline: None,
+            decline_only: false,
+            end_and_answer: true,
+        };
+        assert_eq!(call.accept_label(), Some("call.end_and_answer"));
+        assert_eq!(IncomingCall { decline_only: true, ..call.clone() }.accept_label(), None);
+        for missed in [true, false] {
+            let mut rings = Rings::default();
+            assert_eq!(rings.ring(call.clone()), RingStatus::Showing);
+            let notices = if missed { vec![call.clone()] } else { vec![] };
+            assert_eq!(rings.finish_ring("second", 10_000, missed), (true, notices));
+            assert_eq!(rings.finish_ring("second", 45_000, true), (false, vec![]));
+        }
+    }
+
+    #[test]
     fn a_fresh_call_from_the_other_member_rings_once() {
         let mut rings = Rings::default();
         assert!(rings.admit("m1", "bob", NOW - 1000, "me", NOW));

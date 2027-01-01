@@ -607,6 +607,57 @@ fn ringing(attach: &str) -> rv_teams::frames::Answering {
 }
 
 #[tokio::test]
+async fn a_second_call_yields_the_microphone_only_after_attach_and_cannot_replace_a_newer_call() {
+    let calls = Arc::new(rv_core::voice::TeamsCalls::default());
+    let dir = tempfile::tempdir().unwrap();
+    let mic = dir.path().join("microphone");
+    std::fs::File::create(&mic).unwrap();
+    let new_voice = || {
+        VoiceController::with_sidecar(
+            PathBuf::from(env!("CARGO_BIN_EXE_fake-voice-sidecar")),
+            vec!["sdp".into(), mic.to_string_lossy().into_owned()],
+        )
+    };
+    let (mut first, teams, line) = Call::idle(service).await;
+    first.voice = calls.prepare(&new_voice(), None);
+    ring(&teams, &first.voice, "Bob", &[BOB.into()], None, false, line).await.unwrap();
+    let placed = callback(&first.asked("/api/v2/epconv", 1).await);
+    first.pick_up(&placed, "placed").await;
+    first.until(|s| s.state == ConnectionState::Connected).await;
+    let replace = calls.active().unwrap();
+    for enabled in [false, true] {
+        first.voice.set_microphone(enabled).await;
+        let (_refused, teams, line) = Call::idle(service).await;
+        let voice = calls.prepare(&new_voice(), Some(replace.clone()));
+        pick_up(&teams, &voice, "Ada", &ringing("refused"), line).await.unwrap();
+        assert_eq!(first.voice.snapshot().microphone, enabled);
+        assert_eq!(first.voice.snapshot().state, ConnectionState::Connected);
+        assert!(first.never_asked("/placed/leave"));
+    }
+    let (mut second, teams, line) = Call::idle(slow("/merged/attach", Duration::from_millis(400))).await;
+    second.voice = calls.prepare(&new_voice(), Some(replace.clone()));
+    let voice = second.voice.clone();
+    let answering = tokio::spawn(async move { pick_up(&teams, &voice, "Ada", &ringing("attach"), line).await });
+    second.asked("/merged/attach", 1).await;
+    assert_eq!(first.voice.snapshot().state, ConnectionState::Connected);
+    assert!(first.never_asked("/placed/leave"));
+    answering.await.unwrap().unwrap();
+    second.asked("/merged/accept", 1).await;
+    first.asked("/placed/leave", 1).await;
+    assert_eq!(first.voice.snapshot().ended, Some(Ended::Left));
+    second.until(|s| s.state == ConnectionState::Connected).await;
+    let (stale, teams, line) = Call::idle(service).await;
+    let voice = calls.prepare(&new_voice(), Some(replace));
+    assert!(pick_up(&teams, &voice, "Eve", &ringing("attach"), line).await.is_err());
+    assert!(stale.never_asked("/merged/accept"));
+    assert_eq!(second.voice.snapshot().state, ConnectionState::Connected);
+    assert_eq!(first.asks_for("/placed/leave"), 1);
+    second.voice.disconnect().await;
+    second.asked("/merged/leave", 1).await;
+    assert!(calls.active().is_none());
+}
+
+#[tokio::test]
 async fn answering_a_caller_who_just_gave_up_says_so_and_rings_nobody() {
     let (call, teams, line) = Call::idle(service).await;
     pick_up(&teams, &call.voice, "Bob", &ringing("refused"), line).await.unwrap();
