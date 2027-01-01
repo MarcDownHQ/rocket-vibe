@@ -5,6 +5,7 @@
 //! calling registration on the chat socket's path silences its chat pushes.
 //! One actor owns each socket; the handle only sends commands.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
+use tokio_tungstenite::MaybeTlsStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 
@@ -27,6 +29,8 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 /// pushes no heartbeat of its own: the client sends one this often, answered by a noop.
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(30);
 const SILENCE_MAX: Duration = Duration::from_secs(100);
+/// How long a socket asked to prove itself may stay silent after a heartbeat.
+const PROOF: Duration = Duration::from_secs(4);
 const REGISTER_AGAIN: Duration = Duration::from_secs(40 * 60);
 const REGISTRATION_TTL: u64 = 3600;
 /// How long the calls socket waits before connecting again on its own after a
@@ -101,6 +105,7 @@ enum Command {
     Open,
     Close,
     Activity,
+    Prove,
 }
 
 #[derive(Clone)]
@@ -121,6 +126,13 @@ impl LiveHandle {
     pub fn close(&self) {
         let _ = self.commands.send(Command::Close);
         let _ = self.calls.send(Command::Close);
+    }
+
+    /// Has both sockets prove they still reach Trouter: one that stays silent
+    /// is replaced at once.
+    pub fn prove(&self) {
+        let _ = self.commands.send(Command::Prove);
+        let _ = self.calls.send(Command::Prove);
     }
 
     /// Whether this endpoint keeps saying it is active, holding my status
@@ -267,6 +279,8 @@ enum Ended {
     Lost,
     /// Lost to a sleep: worth connecting again at once.
     Slept,
+    /// Found dead when asked to prove itself: replaced at once, by the socket's own actor.
+    Silent,
     Dropped,
 }
 
@@ -303,6 +317,16 @@ struct Socket {
     sink: Sink,
     stream: Stream,
     place: Place,
+    peer: Option<SocketAddr>,
+}
+
+/// The address this machine would reach `peer` from now, `None` without a
+/// network: a datagram socket is given its route, and nothing is sent.
+fn home(peer: SocketAddr) -> Option<IpAddr> {
+    let any = if peer.is_ipv4() { IpAddr::from(Ipv4Addr::UNSPECIFIED) } else { Ipv6Addr::UNSPECIFIED.into() };
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    socket.connect(peer).ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 /// Where Trouter receives for this socket.
@@ -331,6 +355,8 @@ impl Place {
 enum Step {
     Go,
     Lost,
+    Prove,
+    Silent,
     /// The socket taking over, `None` when it could not be opened.
     Next(Option<Socket>),
 }
@@ -371,7 +397,7 @@ impl Actor {
                 match commands.recv().await {
                     None => return,
                     Some(Command::Open) => wanted = true,
-                    Some(Command::Close | Command::Activity) => continue,
+                    Some(Command::Close | Command::Activity | Command::Prove) => continue,
                 }
             }
             self.emit_state(LiveEvent::State(State::Connecting));
@@ -389,7 +415,8 @@ impl Actor {
                     self.emit(LiveEvent::Lost);
                     wanted = false;
                 }
-                Ended::Slept => {}
+                Ended::Silent if self.role == Role::Chat => self.emit(LiveEvent::Lost),
+                Ended::Slept | Ended::Silent => {}
                 Ended::Lost => {
                     let pause = tokio::time::sleep(backoff.lost(Instant::now(), jitter()));
                     tokio::pin!(pause);
@@ -403,7 +430,7 @@ impl Actor {
                                     wanted = false;
                                     break;
                                 }
-                                Some(Command::Open) => break,
+                                Some(Command::Open | Command::Prove) => break,
                                 Some(Command::Activity) => {}
                             },
                         }
@@ -511,6 +538,11 @@ impl Actor {
                 WsError::Http(answer) if [401, 403].contains(&answer.status().as_u16()) => Failed::Refused,
                 _ => FAILED,
             })?;
+        let peer = match socket.get_ref() {
+            MaybeTlsStream::Plain(tcp) => tcp.peer_addr().ok(),
+            MaybeTlsStream::Rustls(tls) => tls.get_ref().0.peer_addr().ok(),
+            _ => None,
+        };
         let (mut sink, mut stream) = socket.split();
         let connected = tokio::time::timeout(HANDSHAKE, async {
             while let Some(Ok(WsMessage::Text(text))) = stream.next().await {
@@ -525,7 +557,7 @@ impl Actor {
         })
         .await
         .unwrap_or(false);
-        if connected { Ok(Socket { sink, stream, place: Place { epid, surl, expires } }) } else { Err(FAILED) }
+        if connected { Ok(Socket { sink, stream, place: Place { epid, surl, expires }, peer }) } else { Err(FAILED) }
     }
 
     /// Asks the registrar to route this account's chat events, or its calls,
@@ -622,6 +654,8 @@ impl Actor {
         let mut handover = socket.place.handover().filter(|_| self.role == Role::Calls);
         let mut successor: Option<Pin<Box<dyn Future<Output = Option<Socket>> + Send + '_>>> = None;
         let mut gone = false;
+        let mut proof: Option<Instant> = None;
+        let mut from = socket.peer.and_then(home);
         loop {
             let step = tokio::select! {
                 command = commands.recv() => match command {
@@ -636,14 +670,19 @@ impl Actor {
                     Some(Command::Open) => Step::Go,
                     Some(Command::Activity) if gone || self.report_activity(&mut socket.sink).await => Step::Go,
                     Some(Command::Activity) => Step::Lost,
+                    Some(Command::Prove) => Step::Prove,
                 },
                 frame = socket.stream.next(), if !gone => match frame {
                     Some(Ok(WsMessage::Text(text))) => {
                         last_traffic = Instant::now();
+                        proof = None;
                         if self.frame(&mut socket.sink, text.as_str()).await { Step::Go } else { Step::Lost }
                     }
                     Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => Step::Lost,
-                    Some(Ok(_)) => Step::Go,
+                    Some(Ok(_)) => {
+                        proof = None;
+                        Step::Go
+                    }
                 },
                 _ = check.tick(), if !gone => {
                     let silent = last_traffic.elapsed() > SILENCE_MAX;
@@ -653,6 +692,7 @@ impl Actor {
                         Step::Go
                     }
                 }
+                _ = at(proof), if !gone => Step::Silent,
                 _ = activity.tick(), if !gone => {
                     if self.keep_online.load(Ordering::SeqCst) && !self.report_activity(&mut socket.sink).await {
                         Step::Lost
@@ -679,16 +719,25 @@ impl Actor {
                         return Ended::Slept;
                     }
                     clocks = now;
-                    Step::Go
+                    let before = std::mem::replace(&mut from, socket.peer.and_then(home));
+                    if from.is_some() && from != before { Step::Prove } else { Step::Go }
                 }
             };
             match step {
                 Step::Go => {}
-                Step::Lost if successor.is_some() => {
+                Step::Prove if gone || proof.is_some() => {}
+                Step::Prove => {
+                    proof = Some(Instant::now() + PROOF);
+                    if socket.sink.send(WsMessage::text(frames::HEARTBEAT)).await.is_err() {
+                        proof = Some(Instant::now());
+                    }
+                }
+                Step::Lost | Step::Silent if successor.is_some() => {
                     gone = true;
                     self.reach(false);
                 }
                 Step::Lost => return Ended::Lost,
+                Step::Silent => return Ended::Silent,
                 Step::Next(None) if gone => return Ended::Lost,
                 Step::Next(None) => {
                     successor = None;
@@ -703,6 +752,8 @@ impl Actor {
                         self.retire(old).await;
                     }
                     last_traffic = Instant::now();
+                    proof = None;
+                    from = socket.peer.and_then(home);
                     self.reach(true);
                 }
             }
@@ -818,6 +869,11 @@ mod tests {
         assert!(!before.slept(&after(40, 38)));
         assert!(before.slept(&after(3600, 5)));
         assert!(!before.slept(&Clocks { wall: before.wall - Duration::from_secs(60), mono: before.mono }));
+    }
+
+    #[test]
+    fn home_is_the_address_a_peer_is_reached_from() {
+        assert_eq!(home(([127, 0, 0, 1], 443).into()), Some(Ipv4Addr::LOCALHOST.into()));
     }
 
     #[test]
