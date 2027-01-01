@@ -117,6 +117,15 @@ impl ChatPage {
             RowEvent::VoiceCall { .. } => {}
             RowEvent::JoinCall(call_id) => {
                 let (room, call_id) = (self.current_name(), call_id.clone());
+                if session.info.teams.is_some()
+                    && let Some(rid) = self.current_rid()
+                {
+                    return crate::native_call::Opening::teams(
+                        rv_core::teams_call::WindowCall::card(session, rid, call_id),
+                        &room,
+                    )
+                    .open(cx);
+                }
                 cx.work_in(window, async move { session.join_call(&call_id).await }, move |this, url, window, cx| {
                     match url {
                         Ok(url) => this.open_call(&url, &room, window, cx),

@@ -204,7 +204,12 @@ impl Ended {
                 "cancelled" => ("call.end.cancelled", None),
                 "answered_elsewhere" => ("call.end.answered_elsewhere", None),
                 "timed_out" => ("call.end.timed_out", None),
-                "sidecar_exited" => ("call.end.sidecar", None),
+                "sidecar_exited" | "voice_sidecar_exited" => ("call.end.sidecar", None),
+                "voice_unavailable" | "voice_sidecar_failed" | "voice_sidecar_incompatible" => {
+                    ("call.end.unavailable_engine", None)
+                }
+                "voice_busy" => ("call.end.engine_busy", None),
+                "voice_timeout" => ("call.end.timed_out", None),
                 other => match other.strip_prefix(UNKNOWN_END) {
                     Some(codes) => ("call.end.teams_code", Some(codes)),
                     None => ("call.end.other", Some(other)),
@@ -234,6 +239,10 @@ impl Ended {
                 | "timed_out"
         );
         !ended_there && !reason.starts_with(UNKNOWN_END)
+    }
+
+    pub fn use_meeting_page(&self, teams: bool, connected: bool) -> bool {
+        !teams && !connected && self.is_join_failure()
     }
 
     pub fn from_reason(reason: &str) -> Self {

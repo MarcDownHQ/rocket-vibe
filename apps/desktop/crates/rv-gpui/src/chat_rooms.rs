@@ -294,6 +294,13 @@ impl ChatPage {
             }
             Some(Chat::Legacy(session)) => {
                 let room = username.clone();
+                if session.info.teams.is_some() {
+                    return crate::native_call::Opening::teams(
+                        rv_core::teams_call::WindowCall::profile(session, username),
+                        &room,
+                    )
+                    .open(cx);
+                }
                 cx.work_in(
                     window,
                     async move {
@@ -316,6 +323,13 @@ impl ChatPage {
         match self.chat.clone() {
             Some(Chat::Native(_)) => self.voice_call(window, cx),
             Some(Chat::WhatsApp(session)) => self.whatsapp_call(session, &rid, &room, window, cx),
+            Some(Chat::Legacy(session)) if session.info.teams.is_some() => {
+                crate::native_call::Opening::teams(
+                    rv_core::teams_call::WindowCall::new(session, rv_core::teams_call::Target::Room(rid)),
+                    &room,
+                )
+                .open(cx);
+            }
             Some(Chat::Legacy(session)) => {
                 cx.work_in(
                     window,

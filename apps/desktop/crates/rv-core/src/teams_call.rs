@@ -54,6 +54,152 @@ pub enum Target {
     Join(String),
 }
 
+#[derive(Clone)]
+pub struct WindowCall {
+    session: Arc<Session>,
+    destination: Destination,
+}
+
+#[derive(Clone)]
+enum Destination {
+    Known(Target),
+    Card { room: String, id: String },
+    Profile { username: String, room: Arc<std::sync::OnceLock<String>> },
+}
+
+impl WindowCall {
+    pub fn new(session: Arc<Session>, target: Target) -> Self {
+        Self { session, destination: Destination::Known(target) }
+    }
+
+    pub fn card(session: Arc<Session>, room: String, id: String) -> Self {
+        Self { session, destination: Destination::Card { room, id } }
+    }
+
+    pub fn profile(session: Arc<Session>, username: String) -> Self {
+        Self { session, destination: Destination::Profile { username, room: Arc::default() } }
+    }
+
+    pub fn incoming(session: Arc<Session>, id: &str) -> Self {
+        let target = if session.teams_call_answerable(id) {
+            Target::Incoming(id.to_owned())
+        } else {
+            Target::Join(id.to_owned())
+        };
+        Self::new(session, target)
+    }
+
+    pub fn chat(&self) -> Option<(Arc<Session>, String)> {
+        let room = match &self.destination {
+            Destination::Known(Target::Room(room) | Target::Join(room) | Target::Incoming(room))
+            | Destination::Card { room, .. } => room,
+            Destination::Profile { room, .. } => room.get()?,
+            _ => return None,
+        };
+        (!room.starts_with(crate::call_ring::TEAMS_RING_PREFIX)).then(|| (self.session.clone(), room.clone()))
+    }
+
+    pub fn outgoing(&self) -> bool {
+        match &self.destination {
+            Destination::Known(Target::Room(room)) => !self.session.teams_thread_call(room),
+            Destination::Known(Target::People(_)) | Destination::Profile { .. } => true,
+            _ => false,
+        }
+    }
+
+    pub fn retry(&self) -> Option<Self> {
+        match &self.destination {
+            Destination::Known(target) => Some(Self::new(self.session.clone(), target.retry()?)),
+            _ => Some(self.clone()),
+        }
+    }
+
+    pub fn retry_label(&self) -> &'static str {
+        if self.outgoing() { "call.again" } else { "call.join_again" }
+    }
+
+    pub async fn link(&self) -> Option<String> {
+        let (session, room) = self.chat()?;
+        match &self.destination {
+            Destination::Card { id, .. } => session.join_call(id).await,
+            Destination::Known(Target::Room(_)) | Destination::Profile { .. } => session.start_call(&room).await,
+            _ => session.join_call(&room).await,
+        }
+        .ok()
+    }
+
+    pub async fn place(self, voice: &VoiceController, attempt: Attempt, title: &str) {
+        if voice.left(attempt) {
+            return;
+        }
+        if !crate::voice::available() {
+            voice.over_early("voice_unavailable").await;
+            return;
+        }
+        let target = match self.destination {
+            Destination::Known(target) => target,
+            Destination::Card { room, .. } => Target::Join(room),
+            Destination::Profile { username, room } => {
+                if let Some(id) = room.get() {
+                    Target::Room(id.clone())
+                } else {
+                    match voice.unless_left(attempt, self.session.open_dm(&username)).await {
+                        Some(Ok(id)) => {
+                            let _ = room.set(id.clone());
+                            Target::Room(id)
+                        }
+                        Some(Err(error)) => return failed(voice, attempt, &error).await,
+                        None => return,
+                    }
+                }
+            }
+        };
+        if !voice.left(attempt)
+            && let Err(error) = self.session.place_teams_call(voice, target, title).await
+        {
+            failed(voice, attempt, &error).await;
+        }
+    }
+}
+
+impl Target {
+    pub fn retry(&self) -> Option<Self> {
+        match self {
+            Self::Incoming(room) | Self::Room(room) | Self::Join(room)
+                if room.starts_with(crate::call_ring::TEAMS_RING_PREFIX) =>
+            {
+                None
+            }
+            Self::Incoming(room) => Some(Self::Join(room.clone())),
+            _ => Some(self.clone()),
+        }
+    }
+}
+
+async fn failed(voice: &VoiceController, attempt: Attempt, error: &RestError) {
+    if voice.left(attempt) || voice.snapshot().ended.is_some() {
+        return;
+    }
+    let reason = match error.status {
+        403 => "not_allowed",
+        404 | 410 => "not_found",
+        408 | 504 => "timed_out",
+        0 if error.message == "Teams call timed out" => "timed_out",
+        0 => "connection_lost",
+        200 => match error.message.as_str() {
+            "call: socket not registered" => "connection_lost",
+            "call: no offer" | "call: no answer" | "call: an offer without audio" => "connection_failed",
+            "call: no call runs in this chat"
+            | "call: nobody to ring here"
+            | "call: this meeting names no organizer" => "not_found",
+            "call: nothing rings here" => "cancelled",
+            _ => "connect_failed",
+        },
+        _ => "connect_failed",
+    };
+    voice.over_early(reason).await;
+}
+
 /// How a call of a thread's own goes: joined, started in a channel, or placed in a
 /// group chat ringing its people.
 pub enum Joining {
@@ -292,8 +438,9 @@ async fn first_offer(
     match voice.unless_left(attempt, voice.local_offer()).await {
         None => Err(called_off(voice).await),
         Some(None) => {
-            voice.close().await;
-            Err(RestError::incomplete("call: no offer"))
+            let error = RestError::incomplete("call: no offer");
+            failed(voice, attempt, &error).await;
+            Err(error)
         }
         Some(Some(offer)) => Ok(offer),
     }
@@ -433,7 +580,7 @@ pub async fn ring(
     let created = match created {
         Ok(created) => created,
         Err(e) => {
-            voice.close().await;
+            failed(voice, line.attempt, &e).await;
             return Err(e);
         }
     };
@@ -532,7 +679,7 @@ pub async fn join(
     let created = match created {
         Ok(created) => created,
         Err(e) => {
-            voice.close().await;
+            failed(voice, line.attempt, &e).await;
             return Err(e);
         }
     };
@@ -632,7 +779,7 @@ pub async fn pick_up(
         }
         Err(refused) => {
             if refused.step == Step::Media {
-                voice.close().await;
+                failed(voice, line.attempt, &refused.error).await;
             }
             Err(refused)
         }

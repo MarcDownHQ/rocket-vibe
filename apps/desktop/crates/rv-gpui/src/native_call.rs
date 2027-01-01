@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::{Selectable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::session::Session;
-use rv_core::teams_call::Target;
+use rv_core::teams_call::WindowCall;
 use rv_core::voice::{ConnectionState, NativeCall, ScreenQuality, Snapshot, VoiceController};
 use rv_core::whatsapp_session::{WaSession, WaTarget};
 use rv_desktop::i18n::{t, tf};
@@ -31,7 +31,7 @@ use crate::call_parts::{self, Control, OnControl, Tile, controls};
 use crate::style::{self, Sans, fs, readable};
 use crate::tile_grid::{self, tile_grid};
 use crate::title_bar::{self, titled};
-use crate::ui::{self, PopupLayer, Then};
+use crate::ui::{self, PopupLayer, Tasks, Then};
 use crate::voice_menu;
 
 /// The room of the chat beside the call, and what the window grows by for it.
@@ -70,7 +70,7 @@ pub enum Call {
     /// The sidecar speaks the provider's signalling itself.
     Sidecar(NativeCall),
     /// This account speaks it and the sidecar carries the media (Teams).
-    Account(Arc<Session>, Target),
+    Teams(WindowCall),
     /// The WhatsApp engine speaks it and carries the media; the sidecar its audio.
     WhatsApp(Arc<WaSession>, WaTarget),
 }
@@ -78,18 +78,18 @@ pub enum Call {
 impl Call {
     fn outgoing(&self) -> bool {
         match self {
-            Call::Account(session, Target::Room(rid)) => !session.teams_thread_call(rid),
-            Call::Account(_, Target::People(_)) => true,
+            Call::Teams(teams) => teams.outgoing(),
             Call::WhatsApp(_, target) => matches!(target, WaTarget::Outgoing(_) | WaTarget::Group { .. }),
             _ => false,
         }
     }
 
-    async fn join(self, voice: VoiceController, label: String) -> Result<(), String> {
+    async fn join(self, voice: VoiceController, attempt: rv_core::voice::Attempt, label: String) -> Result<(), String> {
         match self {
             Call::Sidecar(call) => voice.connect_native(&label, &call).await.map_err(|e| e.to_string()),
-            Call::Account(session, target) => {
-                session.place_teams_call(&voice, target, &label).await.map_err(|e| e.message)
+            Call::Teams(teams) => {
+                teams.place(&voice, attempt, &label).await;
+                Ok(())
             }
             Call::WhatsApp(session, target) => session.carry_call(&voice, target, &label).await,
         }
@@ -106,6 +106,11 @@ pub struct Opening {
 }
 
 impl Opening {
+    pub fn teams(call: WindowCall, title: &str) -> Self {
+        let chat = call.chat();
+        Self { chat, ..Self::new(Call::Teams(call), title, |_| {}) }
+    }
+
     /// `fallback` opens the meeting's page instead when the sidecar is missing
     /// or could not join.
     pub fn new(call: Call, title: &str, fallback: impl FnOnce(&mut App) + 'static) -> Self {
@@ -137,7 +142,7 @@ impl Opening {
     }
 
     pub fn open(self, cx: &mut App) {
-        if !rv_core::voice::available() {
+        if !matches!(self.call, Call::Teams(_)) && !rv_core::voice::available() {
             return (self.fallback)(cx);
         }
         let bounds = Bounds::centered(None, size(px(720.), px(600.)), cx);
@@ -174,6 +179,7 @@ struct CallView {
     closed: bool,
     /// Why it ended.
     ended: Option<String>,
+    teams: Option<WindowCall>,
     fallback: Option<Then>,
     on_closed: Option<Then>,
     /// Played while the other side rings, until this instant at most.
@@ -213,7 +219,11 @@ impl CallView {
                 }
             }
         });
-        let join = on_tokio(call.join(voice.clone(), title.clone()));
+        let teams = match &call {
+            Call::Teams(teams) => Some(teams.clone()),
+            _ => None,
+        };
+        let join = on_tokio(call.join(voice.clone(), voice.attempt(), title.clone()));
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
             if let Err(error) = join.await {
                 eprintln!("Native call not joined ({error}), opening the meeting's page");
@@ -230,6 +240,7 @@ impl CallView {
             connected_at: None,
             closed: false,
             ended: None,
+            teams,
             fallback: Some(fallback),
             on_closed: closed,
             ringback: (outgoing && wait_for_peer).then(|| sounds::looped(Sound::Ringback)).flatten(),
@@ -258,6 +269,19 @@ impl CallView {
         self.close(window, cx);
     }
 
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closed || self.ended.is_none() {
+            return;
+        }
+        let Some(call) = self.teams.as_ref().and_then(WindowCall::retry) else { return };
+        let mut next = Self::new(Opening::teams(call, &self.title), window, cx);
+        next.pane = self.pane.take();
+        next.pane_shown = self.pane_shown;
+        let old = std::mem::replace(self, next);
+        ui::fire(async move { old.voice.disconnect().await });
+        cx.notify();
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave(cx);
         window.remove_window();
@@ -281,6 +305,9 @@ impl CallView {
         if self.closed {
             return false;
         }
+        if self.chat.is_none() {
+            self.chat = self.teams.as_ref().and_then(WindowCall::chat);
+        }
         let snapshot = self.voice.snapshot();
         let connected = snapshot.state == ConnectionState::Connected;
         let answered = self.wait_for_peer && snapshot.participants.iter().any(|p| !p.local);
@@ -295,7 +322,7 @@ impl CallView {
         }
         cx.notify();
         if let Some(ended) = &snapshot.ended {
-            if self.connected_at.is_none() && ended.is_join_failure() {
+            if ended.use_meeting_page(self.teams.is_some(), self.connected_at.is_some()) {
                 self.fall_back(window, cx);
             } else {
                 self.ended = Some(tf("call.ended", &[("reason", &end_reason(ended))]));
@@ -373,7 +400,10 @@ impl Render for CallView {
         let mut shown = vec![Control::Microphone, Control::Menu, Control::Deafen];
         shown.extend(camera.then_some(Control::Camera));
         shown.extend(screen.then_some(Control::Screen));
-        shown.push(Control::Leave);
+        let cancelling = self.teams.is_some() && self.connected_at.is_none();
+        if !cancelling {
+            shown.push(Control::Leave);
+        }
         // Someone else's screen before this side's own, which it sees anyway.
         let sharer = self
             .people
@@ -416,6 +446,7 @@ impl Render for CallView {
             .font_weight(style::BOLD)
             .text_color(rgb(if connected { style::ONLINE } else { style::AWAY }))
             .child(readable(status));
+        let finished_teams = self.teams.is_some() && self.ended.is_some();
         let column = div()
             .flex_1()
             .min_w_0()
@@ -427,6 +458,7 @@ impl Render for CallView {
             .pt(px(12.))
             .pb(px(18.))
             .child(heading)
+            .when(finished_teams, |column| column.child(div().flex_1()))
             .child(status)
             .children(ShareStrip::of(&self.snapshot).filter(|_| self.ended.is_none()).map(|strip| {
                 let (voice, live) = (self.voice.clone(), strip.live);
@@ -440,20 +472,63 @@ impl Render for CallView {
                 })
             }))
             .map(|column| match (&self.ended, sharer) {
-                (Some(_), _) => column.child(div().flex_1()).child(
-                    div().flex_none().flex().justify_center().child(
-                        Button::new("close-call")
-                            .label(t("call.close"))
-                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-                    ),
+                (Some(_), _) => column.when(!finished_teams, |column| column.child(div().flex_1())).child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .justify_center()
+                        .when_some(self.teams.as_ref().and_then(WindowCall::retry), |row, call| {
+                            row.child(
+                                Button::new("retry-teams")
+                                    .h(px(36.))
+                                    .px(px(16.))
+                                    .primary()
+                                    .label(t(call.retry_label()))
+                                    .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
+                            )
+                        })
+                        .when_some(self.teams.clone().filter(|call| call.chat().is_some()), |row, call| {
+                            row.child(
+                                Button::new("open-teams").h(px(36.)).px(px(12.)).label(t("call.open_teams")).on_click(
+                                    cx.listener(move |_, _, window, cx| {
+                                        let call = call.clone();
+                                        cx.work_in(window, async move { call.link().await }, |_, url, _, cx| {
+                                            if let Some(url) = url {
+                                                crate::links::open_uri(&url, cx);
+                                            }
+                                        });
+                                    }),
+                                ),
+                            )
+                        })
+                        .child(
+                            Button::new("close-call")
+                                .when(finished_teams, |button| button.h(px(36.)).px(px(12.)))
+                                .label(t("call.close"))
+                                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                        ),
                 ),
                 (None, Some((identity, waiting))) => column
                     .child(call_parts::stage(&self.voice, &identity, None, waiting, true, window, cx))
                     .child(self.tiles().flex_none().h(px(140.))),
                 (None, None) => column.child(self.tiles().flex_1()),
             })
+            .when(finished_teams, |column| column.child(div().flex_1()))
             .when(self.ended.is_none(), |column| {
-                column.child(controls("call", &self.snapshot, &shown, true, on).justify_center())
+                column.child(controls("call", &self.snapshot, &shown, true, on).justify_center().when(
+                    cancelling,
+                    |bar| {
+                        bar.child(
+                            Button::new("cancel-call")
+                                .h(px(36.))
+                                .px(px(12.))
+                                .label(t("voice.cancel"))
+                                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                        )
+                    },
+                ))
             });
         let content = div()
             .size_full()

@@ -81,6 +81,8 @@ on those systems.
 
 Embedded web views on Linux (the Slack, Teams and kChat sign-in windows): WebKitGTK's DMA-BUF renderer paints nothing on NVIDIA's driver, so `linux.rs` (`webkit_renderer`, first thing in `main`) sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before anything starts when `/proc/driver/nvidia/version` exists and the variable is unset (seen blank on an RTX 4080 under Hyprland, 2026-10-26).
 
+A Teams call opens `native_call.rs` immediately. Cancel works during placement. When a call fails, the window shows the reason and offers a retry for an addressable room. Retry replaces its content and voice controller in place. Open in Teams is a separate action.
+
 Calls on Linux: distributions build WebKitGTK without WebRTC, so `call_window.rs` opens the meeting as a Chromium-family `--app` window (own profile in the data folder) when one is on the PATH, otherwise in the default browser with a toast. Origin locking uses `rv_core::call`. See [../features/calls.md](../features/calls.md).
 
 ## Video and audio through GStreamer

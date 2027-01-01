@@ -1148,6 +1148,12 @@ impl ChatPage {
             }
             let (Some(session), Some(rid)) = (this.session(), this.current_rid()) else { return };
             let room = this.current_name();
+            if session.info.teams.is_some() {
+                return crate::native_call::open_teams(
+                    rv_core::teams_call::WindowCall::new(session, rv_core::teams_call::Target::Room(rid)),
+                    &room,
+                );
+            }
             let weak = Rc::downgrade(&this);
             glib::spawn_future_local(async move {
                 let url = on_tokio(async move { session.start_call(&rid).await }).await;
@@ -1361,6 +1367,14 @@ impl ChatPage {
             RowEvent::JoinCall(call_id) => {
                 let weak = Rc::downgrade(self);
                 let room = self.current_name();
+                if session.info.teams.is_some()
+                    && let Some(rid) = self.current_rid()
+                {
+                    return crate::native_call::open_teams(
+                        rv_core::teams_call::WindowCall::card(session, rid, call_id),
+                        &room,
+                    );
+                }
                 glib::spawn_future_local(async move {
                     let url = on_tokio(async move { session.join_call(&call_id).await }).await;
                     let Some(this) = weak.upgrade() else { return };
@@ -2288,6 +2302,12 @@ impl ChatPage {
                     return;
                 }
                 let Some(session) = this.session() else { return };
+                if session.info.teams.is_some() {
+                    return crate::native_call::open_teams(
+                        rv_core::teams_call::WindowCall::profile(session, username.clone()),
+                        &username,
+                    );
+                }
                 let weak = Rc::downgrade(&this);
                 glib::spawn_future_local(async move {
                     let room = username.clone();
@@ -4135,28 +4155,15 @@ impl ChatPage {
             return self.open_plugin_call(url, room);
         }
         if let Some(session) = self.session().filter(|s| s.info.teams.is_some()) {
-            let room_id = chat_rid
-                .or_else(|| self.current_rid())
-                .filter(|rid| rv_core::voice::available() && session.teams_call_possible(rid));
-            let Some(rid) = room_id else {
+            let Some(rid) = chat_rid.or_else(|| self.current_rid()) else {
                 return crate::call_window::teams_elsewhere(&self.split, url);
             };
             let target = if rv_core::teams::translate::is_call_start(url) {
-                rv_core::teams_call::Target::Room(rid.clone())
+                rv_core::teams_call::Target::Room(rid)
             } else {
-                rv_core::teams_call::Target::Join(rid.clone())
+                rv_core::teams_call::Target::Join(rid)
             };
-            let (weak, page) = (Rc::downgrade(self), url.to_owned());
-            let call = crate::native_call::Call::Account(session.clone(), target);
-            let opened = crate::native_call::open(call, room, crate::native_call::Names::none(), move || {
-                if let Some(this) = weak.upgrade() {
-                    crate::call_window::teams_elsewhere(&this.split, &page);
-                }
-            });
-            if let Some(opened) = opened {
-                opened.chat(session, &rid);
-            }
-            return;
+            return crate::native_call::open_teams(rv_core::teams_call::WindowCall::new(session, target), room);
         }
         if let Some(session) = self.session().filter(|s| s.info.slack.is_some()) {
             if !rv_core::voice::available() {
