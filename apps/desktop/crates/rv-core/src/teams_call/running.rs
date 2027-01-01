@@ -18,7 +18,7 @@ use super::{
 };
 use crate::call_record::{By, CallRecord, Fact, outcome};
 use crate::teams::calling::{self, CallEvent, LegLinks, Renewal, Source};
-use crate::teams::datachannel::{self, Channel, Routing};
+use crate::teams::datachannel::{self, Channel, Inbox, Received, Routing, Watch, Wish, Wished};
 use crate::teams::sdp;
 use crate::teams::sync::TeamsSync;
 use crate::voice::{ConnectionState, Ended, LocalOffer, ShareEnd, VoiceController};
@@ -121,6 +121,7 @@ fn debug(envelope: &Value, event: &CallEvent) {
         CallEvent::Roster(_) => "roster",
         CallEvent::Rejected { .. } => "rejected",
         CallEvent::Relinked(_) => "relinked",
+        CallEvent::Wishes { .. } => "wishes",
         CallEvent::Retargeted { .. } => "retargeted",
         CallEvent::Replaced(_) => "replaced",
         CallEvent::Transferred(_) => "transferred",
@@ -135,6 +136,12 @@ fn debug(envelope: &Value, event: &CallEvent) {
 struct Group {
     channel: Channel,
     routing: Routing,
+    /// What came of the others' shared screen, and the one asked for now.
+    received: Received,
+    watch: Option<Watch>,
+    inbox: Inbox,
+    /// What it takes of this side's own shared screen.
+    wished: Wished,
 }
 
 /// What a group call told Teams this side sends.
@@ -179,6 +186,8 @@ fn shares(streams: &[Source]) -> bool {
 struct OwnShare {
     /// The roster shows it.
     listed: bool,
+    /// The stream id the roster gives it.
+    stream: Option<i64>,
     accepted: Option<Instant>,
 }
 
@@ -383,7 +392,7 @@ impl Over {
 }
 
 struct Live<'a> {
-    teams: &'a TeamsSync,
+    teams: &'a Arc<TeamsSync>,
     voice: &'a VoiceController,
     record: &'a CallRecord,
     identity: Identity,
@@ -451,6 +460,7 @@ async fn drive(
     let mut changes = voice.changes();
     let mut offers = voice.local_offers();
     let mut data = voice.data();
+    let mut shared_screen = voice.shared_screen();
     let mut socket = teams.socket();
     if !*socket.borrow_and_update() {
         voice.signalling(false).await;
@@ -485,6 +495,8 @@ async fn drive(
         if voice.snapshot().ended.is_some() {
             break Over::LEFT;
         }
+        let asks_again = call.asks_again();
+        let completes = call.group.as_ref().and_then(|group| group.wished.at());
         tokio::select! {
             _ = &mut ringing, if !call.answered => break Over::UNANSWERED,
             change = changes.recv() => {
@@ -523,6 +535,16 @@ async fn drive(
                     voice.send_data(group.channel.heartbeat()).await;
                 }
             }
+            Ok(()) = shared_screen.changed(), if call.group.is_some() => {
+                let (pictures, packets) = *shared_screen.borrow_and_update();
+                call.watch(Received { pictures, packets });
+            }
+            () = tokio::time::sleep_until(asks_again.unwrap_or_else(Instant::now)), if asks_again.is_some() => {
+                call.ask_again().await;
+            }
+            () = tokio::time::sleep_until(completes.unwrap_or_else(Instant::now)), if completes.is_some() => {
+                call.complete_picture().await;
+            }
             Ok(()) = socket.changed() => {
                 let up = *socket.borrow_and_update();
                 record.step("socket", &[Fact::Word(if up { "back" } else { "lost" })]);
@@ -531,7 +553,7 @@ async fn drive(
                 }
                 voice.signalling(up).await;
             }
-            Ok(frame) = data.recv(), if call.group.is_some() => heard(&frame),
+            Ok(frame) = data.recv(), if call.group.is_some() => call.hear(&frame).await,
             Ok(()) = offers.changed(), if call.answered => {
                 let made = offers.borrow_and_update().clone();
                 if let Some(made) = made {
@@ -613,20 +635,8 @@ async fn drive(
     next
 }
 
-/// What the media server says on the data channel.
-fn heard(frame: &[u8]) {
-    for message in datachannel::messages(frame) {
-        let kind = message.get("type").and_then(Value::as_str).unwrap_or("");
-        if kind == "sr_res" && message.get("result").and_then(Value::as_str) != Some("ok") {
-            eprintln!("Teams call: a video request refused: {message}");
-        } else if debugging() && !matches!(kind, "heartbeat" | "bwe") {
-            eprintln!("teams call: data channel {kind}");
-        }
-    }
-}
-
 impl<'a> Live<'a> {
-    fn new(teams: &'a TeamsSync, voice: &'a VoiceController, record: &'a CallRecord, running: Running) -> Self {
+    fn new(teams: &'a Arc<TeamsSync>, voice: &'a VoiceController, record: &'a CallRecord, running: Running) -> Self {
         let Running { identity, created, test, layout, answered, leg, media_leg, invited, other, handover } = running;
         let keep_every = calling::keep_alive_every(None);
         Live {
@@ -727,30 +737,120 @@ impl<'a> Live<'a> {
         let Some(address) = sdp::data_stream(&self.layout) else { return };
         let mut channel = Channel::new(address);
         self.voice.send_data(channel.syn()).await;
-        self.group = Some(Group { channel, routing: Routing::default() });
+        self.group = Some(Group {
+            channel,
+            routing: Routing::default(),
+            received: Received::default(),
+            watch: None,
+            inbox: Inbox::default(),
+            wished: Wished::default(),
+        });
         self.route().await;
     }
 
     async fn route(&mut self) {
         let Some(mut group) = self.group.take() else { return };
+        let requests = group.routing.plan(&sdp::video_slots(&self.layout), &self.sources);
+        let after = group.watch.is_some();
+        for (_, source, _) in requests.iter().filter(|(_, _, screen)| *screen) {
+            group.watch = source.map(|_| Watch::new(group.received, after, Instant::now()));
+        }
+        self.request(&mut group, requests).await;
+        self.group = Some(group);
+    }
+
+    /// Asks the media server for these videos on the data channel and, where
+    /// Teams gives a link for it, there too: each way without waiting for the other.
+    async fn request(&self, group: &mut Group, requests: Vec<(u32, Option<i64>, bool)>) {
         let slots = sdp::video_slots(&self.layout);
-        for (stream, source, screen) in group.routing.plan(&slots, &self.sources) {
+        let mut posts = Vec::new();
+        for (stream, source, screen) in requests {
             if debugging() {
                 eprintln!("teams call: asking for {source:?} on stream {stream}");
             }
             let request = group.channel.request(stream, source, screen);
             let mid = slots.iter().find(|slot| slot.stream_id == stream).map(|slot| slot.mid.as_str());
-            let posted = match (&self.leg.channel_parameters, mid, &self.leg.video_control) {
-                (Some(link), Some(mid), _) => Some((link, calling::request_video(mid, request.clone()))),
-                (_, _, Some(link)) => Some((link, calling::control_video(request.clone()))),
+            posts.extend(match (&self.leg.channel_parameters, mid, &self.leg.video_control) {
+                (Some(link), Some(mid), _) => Some((link.clone(), calling::request_video(mid, request.clone()))),
+                (_, _, Some(link)) => Some((link.clone(), calling::control_video(request.clone()))),
                 _ => None,
-            };
-            if let Some((link, body)) = posted {
-                let _ = self.post("video request", link, &body).await;
-            }
+            });
             self.voice.send_data(group.channel.sr(request)).await;
         }
+        if posts.is_empty() {
+            return;
+        }
+        let (teams, chain, record) = (self.teams.clone(), self.identity.chain.clone(), self.record.clone());
+        tokio::spawn(async move {
+            for (link, body) in posts {
+                let answer = teams.service.calling_post(&link, &chain, &body).await;
+                record.held("video request", &[outcome(&answer)]);
+                said("video request", &answer);
+            }
+        });
+    }
+
+    fn asks_again(&self) -> Option<Instant> {
+        self.group.as_ref()?.watch.as_ref()?.at()
+    }
+
+    fn watch(&mut self, received: Received) {
+        let Some(group) = &mut self.group else { return };
+        group.received = received;
+        if let Some(watch) = &mut group.watch {
+            watch.received(received, Instant::now());
+        }
+    }
+
+    /// The others' shared screen gives no picture: it is asked for again.
+    async fn ask_again(&mut self) {
+        let Some(mut group) = self.group.take() else { return };
+        if group.watch.as_mut().is_some_and(|watch| watch.due(Instant::now())) {
+            self.record.held("their share", &[Fact::Word("asked for again")]);
+            let asked = group.routing.screens(&sdp::video_slots(&self.layout));
+            self.request(&mut group, asked).await;
+        }
         self.group = Some(group);
+    }
+
+    /// What the media server says on the data channel.
+    async fn hear(&mut self, frame: &[u8]) {
+        let Some(group) = &mut self.group else { return };
+        for message in group.inbox.take(frame) {
+            let kind = message.get("type").and_then(Value::as_str).unwrap_or("");
+            if kind == "vdclc" {
+                self.wished(None, Wish::all(&message)).await;
+            } else if kind == "sr_res" && message.get("result").and_then(Value::as_str) != Some("ok") {
+                eprintln!("Teams call: a video request refused: {message}");
+            } else if debugging() && !matches!(kind, "heartbeat" | "bwe") {
+                eprintln!("teams call: data channel {kind}");
+            }
+        }
+    }
+
+    /// What the media server takes of this side's videos, its shared screen's followed.
+    async fn wished(&mut self, sequence: Option<i64>, wishes: Vec<(i64, Wish)>) {
+        let own = sdp::own_stream(&self.layout, sdp::Label::Screen).map(i64::from);
+        let wish = wishes.iter().find(|(stream, _)| [own, self.own_share.stream].contains(&Some(*stream)));
+        let (Some(group), Some((_, wish)), true) = (&mut self.group, wish, self.voice.snapshot().sharing) else {
+            return;
+        };
+        let told = group.wished.hear(sequence, *wish, Instant::now());
+        self.want(told).await;
+    }
+
+    async fn complete_picture(&mut self) {
+        let told = self.group.as_mut().and_then(|group| group.wished.due(Instant::now()));
+        self.want(told).await;
+    }
+
+    async fn want(&self, told: Option<Wish>) {
+        let Some(wish) = told else { return };
+        let taken = [("blocks", wish.blocks), ("rate", wish.rate), ("kbps", wish.bits)];
+        let taken = taken.into_iter().filter_map(|(name, value)| Some(Fact::Count(name, value?.into())));
+        let facts: Vec<Fact> = std::iter::once(Fact::Word("Teams takes")).chain(taken).collect();
+        self.record.held("own share", &facts);
+        self.voice.screen_wanted(wish.blocks, wish.rate, wish.bits, wish.fresh).await;
     }
 
     /// Tells Teams each change of what this side sends in a group call, as its web
@@ -766,6 +866,9 @@ impl<'a> Live<'a> {
         if !now.screen {
             self.own_share.accepted = None;
             self.unannounced = None;
+            if let Some(group) = &mut self.group {
+                group.wished.over();
+            }
         }
         let waits = self.told.again.is_some_and(|at| at > Instant::now());
         if !self.answered || !self.layout.is_group() || waits || self.told.refusals >= TELLINGS {
@@ -1095,6 +1198,7 @@ impl<'a> Live<'a> {
             CallEvent::Negotiation { .. } => self.answer(event).await,
             CallEvent::Accepted { .. } => self.accepted(event).await,
             CallEvent::Relinked(links) => self.take_links(links).await,
+            CallEvent::Wishes { sequence, wishes } => self.wished(sequence, wishes).await,
             CallEvent::Retargeted { ok } => {
                 if debugging() || !ok {
                     eprintln!("teams call: moved to the new connection: {}", if ok { "done" } else { "refused" });
@@ -1364,6 +1468,9 @@ impl<'a> Live<'a> {
                 self.record.step("own share", &[Fact::Word("shown by the roster")]);
             }
             self.own_share.listed = listed;
+            if let Some(source) = change.sources.iter().find(|source| source.screen) {
+                self.own_share.stream = Some(source.id);
+            }
             if self.microphone.silences(change.server_muted) && self.voice.snapshot().microphone {
                 self.voice.set_microphone(false).await;
             }

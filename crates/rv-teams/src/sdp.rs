@@ -1038,6 +1038,11 @@ pub fn own_mid(layout: &Layout, label: Label) -> Option<&str> {
     layout.described.iter().find(|(_, own)| *own == Some(label)).map(|(mid, _)| mid.as_str())
 }
 
+/// The stream id the media server gave this side's own camera or screen section.
+pub fn own_stream(layout: &Layout, label: Label) -> Option<u32> {
+    layout.streams.get(own_mid(layout, label)?).copied()
+}
+
 /// From what Teams was told to what is sent now, one change at a time, each
 /// with what it changed: the camera's first.
 pub fn sending_steps(told: Sending, now: Sending) -> Vec<(Sending, Label)> {
@@ -1608,6 +1613,7 @@ mod tests {
             [(202, Label::Camera), (203, Label::Screen), (205, Label::Camera), (206, Label::Camera)],
             "this side's own sections receive too"
         );
+        assert_eq!((own_stream(&layout, Label::Camera), own_stream(&layout, Label::Screen)), (Some(202), Some(203)));
         let again = teams_offer(UP_FRONT_OFFER, Sending { camera: true, screen: true }, &mut layout);
         assert!(section(&again, "1").contains("a=sendrecv"), "{again}");
         assert!(section(&again, "2").contains("a=sendrecv"), "{again}");

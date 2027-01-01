@@ -227,6 +227,7 @@ async fn main() {
                             CallEvent::Negotiation { .. } => "a new offer".to_owned(),
                             CallEvent::Rejected { reason, .. } => format!("an offer refused: {reason}"),
                             CallEvent::Relinked(_) => "call links refreshed".to_owned(),
+                            CallEvent::Wishes { .. } => "what the media server takes".to_owned(),
                             CallEvent::Retargeted { ok } => format!("retarget completed, success={ok}"),
                             CallEvent::Replaced { .. } | CallEvent::Transferred(_) | CallEvent::NotComing | CallEvent::Other => shape(&calling::pushed_body(&envelope), 1),
                         });
@@ -259,6 +260,7 @@ async fn main() {
                             | CallEvent::Roster(_)
                             | CallEvent::Rejected { .. }
                             | CallEvent::Relinked(_)
+                            | CallEvent::Wishes { .. }
                             | CallEvent::Retargeted { .. }
                             | CallEvent::Other => {}
                         }
