@@ -36,6 +36,9 @@ object VoiceRinging {
   private var screen: WeakReference<Activity>? = null
   private var showing: String? = null
 
+  internal fun durationMs(timeoutMs: Long, teams: Boolean) =
+    if (teams) timeoutMs.coerceIn(1L, 60_000L) else timeoutMs.coerceIn(1000L, 45_000L)
+
   private fun withNonce(context: Context, answer: String, timeoutMs: Long): String {
     val bytes = ByteArray(16).also { random.nextBytes(it) }
     val nonce = bytes.joinToString("") { "%02x".format(it) }
@@ -44,7 +47,7 @@ object VoiceRinging {
       val prefs = context.getSharedPreferences(NONCES, Context.MODE_PRIVATE)
       val edit = prefs.edit()
       for ((key, value) in prefs.all) if ((value as? Long ?: 0L) < now) edit.remove(key)
-      edit.putLong(nonce, now + timeoutMs.coerceIn(1000, 45000) + NONCE_GRACE_MS).commit()
+      edit.putLong(nonce, now + timeoutMs + NONCE_GRACE_MS).commit()
     }
     return answer + (if (answer.contains('?')) "&" else "?") + "nonce=" + nonce
   }
@@ -80,9 +83,10 @@ object VoiceRinging {
 
   /** Rings until answered, declined, [timeoutMs] elapses or [cancel]. */
   @JvmStatic
-  fun show(context: Context, ring: String, caller: String, link: String?, decline: PendingIntent, timeoutMs: Long, label: String = context.getString(R.string.voice_incoming), waiting: Boolean = false, switchCall: PendingIntent? = null) {
+  fun show(context: Context, ring: String, caller: String, link: String?, decline: PendingIntent, timeoutMs: Long, label: String = context.getString(R.string.voice_incoming), waiting: Boolean = false, switchCall: PendingIntent? = null, teams: Boolean = false) {
     channel(context)
-    val answer = link?.let { withNonce(context, it, timeoutMs) }
+    val duration = durationMs(timeoutMs, teams)
+    val answer = link?.let { withNonce(context, it, duration) }
     showing = ring
     val full = Intent(context, IncomingCallActivity::class.java)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
@@ -109,7 +113,7 @@ object VoiceRinging {
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOngoing(true)
-      .setTimeoutAfter(timeoutMs.coerceIn(1000, 45000))
+      .setTimeoutAfter(duration)
       .build()
     // The sound repeats until the notification goes, like a phone call.
     notification.flags = notification.flags or Notification.FLAG_INSISTENT

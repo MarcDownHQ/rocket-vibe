@@ -155,7 +155,7 @@ test('a ring leaves a record, whoever ends it', async () => {
   const rang = '0.000 rings: 1:1, cannot be answered here';
   assert.deepEqual(await ends((provider, id) => provider.calls!.decline!(id)), [rang, '0.000 end: by the user, declined']);
   assert.deepEqual(await ends((provider) => provider.callSignal!({ collection: CALL_COLLECTION, eventKey: '', args: [{ kind: 'moved', callId: 'c1', conversation: null }] })), [rang, '0.000 end: by Teams, stopped ringing']);
-  assert.deepEqual(await ends(() => mock.timers.tick(SERVER_RING_MS)), [rang, '45.000 end: by the app, no_answer']);
+  assert.deepEqual(await ends(() => mock.timers.tick(SERVER_RING_MS)), [rang, '60.000 end: by the app, no_answer']);
 });
 
 test('the foreground provider takes the original invitation and its record with the remaining time', () => {
@@ -172,5 +172,5 @@ test('the foreground provider takes the original invitation and its record with 
   assert.equal(front.calls!.answerable!(ROOM), true);
   mock.timers.tick(SERVER_RING_MS - 2000);
   assert.equal(front.calls!.answerable!(ROOM), false);
-  assert.deepEqual(steps(), ['0.000 rings: group, can be answered here', '45.000 end: by the app, no_answer']);
+  assert.deepEqual(steps(), ['0.000 rings: group, can be answered here', '60.000 end: by the app, no_answer']);
 });

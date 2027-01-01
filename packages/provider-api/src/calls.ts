@@ -122,7 +122,7 @@ export type NativeCalls={
 };
 
 /** How long a call the server rang (Teams) rings when nothing says it stopped. */
-export const SERVER_RING_MS = 45_000;
+export const SERVER_RING_MS = 60_000;
 
 export type CallSignal =
   | { kind: 'call'; rid: string; messageId: string; callId: string; authorId: string; ts: number }

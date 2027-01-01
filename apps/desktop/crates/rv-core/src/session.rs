@@ -45,7 +45,7 @@ pub const GROUP_DM_MAX: usize = 7;
 const TYPING_EVERY: Duration = Duration::from_secs(3);
 /// How long a Teams call rings here when nothing says it stopped: its push
 /// for a caller who gives up was not seen.
-const TEAMS_RING_MS: i64 = 45_000;
+const TEAMS_RING_MS: i64 = 60_000;
 /// The messages of one conversation counted after a gap, at most.
 const MISSED_READ: i64 = 50;
 /// How often Teams presence is read again besides its pushes.
@@ -3194,6 +3194,7 @@ impl Session {
                     name.push_str(" · ");
                     name.push_str(crate::i18n::t("call.group_ring"));
                 }
+                let expires = tokio::time::Instant::now() + Duration::from_millis(TEAMS_RING_MS as u64);
                 let call = crate::call_ring::IncomingCall {
                     message_id: ring.call_id,
                     rid: rid.clone(),
@@ -3234,7 +3235,7 @@ impl Session {
                 }
                 let weak = Arc::downgrade(self);
                 let expiry = tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(TEAMS_RING_MS as u64)).await;
+                    tokio::time::sleep_until(expires).await;
                     let Some(s) = weak.upgrade() else { return };
                     s.ringing_over(&call.message_id, By::App, "no_answer");
                     s.finish_ring(&call.message_id, true);
