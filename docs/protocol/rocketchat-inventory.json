@@ -3725,13 +3725,13 @@
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 500,
+      "line": 501,
       "kind": "endpoint",
       "surface": "rooms.calls_lost"
     },
     {
       "file": "apps/desktop/crates/rv-gpui/src/sidebar.rs",
-      "line": 639,
+      "line": 643,
       "kind": "endpoint",
       "surface": "rooms.sign_out"
     },

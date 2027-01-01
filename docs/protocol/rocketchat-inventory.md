@@ -453,8 +453,8 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:438](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L438) | endpoint | rooms.offline |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:470](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L470) | endpoint | rooms.account_menu |
 | [apps/desktop/crates/rv-gpui/src/sidebar.rs:479](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L479) | endpoint | rooms.account_menu |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:500](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L500) | endpoint | rooms.calls_lost |
-| [apps/desktop/crates/rv-gpui/src/sidebar.rs:639](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L639) | endpoint | rooms.sign_out |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:501](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L501) | endpoint | rooms.calls_lost |
+| [apps/desktop/crates/rv-gpui/src/sidebar.rs:643](../../apps/desktop/crates/rv-gpui/src/sidebar.rs#L643) | endpoint | rooms.sign_out |
 | [apps/desktop/crates/rv-gpui/src/spotlight.rs:78](../../apps/desktop/crates/rv-gpui/src/spotlight.rs#L78) | endpoint | rooms.new |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:28](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L28) | endpoint | e2e.password |
 | [apps/desktop/crates/rv-gpui/src/unlock.rs:38](../../apps/desktop/crates/rv-gpui/src/unlock.rs#L38) | endpoint | e2e.title |
