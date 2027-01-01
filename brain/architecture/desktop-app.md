@@ -42,7 +42,7 @@ RocketVibeMac (Swift) ──> librv_ffi.a + generated Swift bindings
 
 Key third-party picks per crate (exact versions in the crates' `Cargo.toml`, summarised in [../stack.md](../stack.md)):
 
-- `rv-core`: tokio (multi-thread runtime), reqwest with rustls (no OpenSSL), tokio-tungstenite with webpki roots, rusqlite with the `bundled` SQLite, aws-lc-rs for E2EE crypto, `gif` for animated images.
+- `rv-core`: tokio (multi-thread runtime), reqwest with rustls (no OpenSSL), tokio-tungstenite with webpki roots, rusqlite with the `bundled` SQLite, aws-lc-rs for E2EE crypto, `gif` for animated images, `keepawake` for idle sleep protection in Teams calls.
 - `rv-gtk`: gtk4 (feature `v4_12`), libadwaita (`v1_6`), pango (`v1_56`), gstreamer 0.24 (+ app, video), async-channel; `webkit6` on Linux only; `gdk4-win32` on Windows.
 - `rv-desktop`: glib and gstreamer 0.24, spellbook (Hunspell); `oo7` (Secret Service) on Linux, `keyring` on Windows and macOS.
 - `rv-native`: `windows` 0.62 and `webview2-com` on Windows; `objc2`, `objc2-app-kit`, `objc2-web-kit`, `objc2-user-notifications` on macOS.
