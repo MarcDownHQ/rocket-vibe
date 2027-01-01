@@ -132,16 +132,18 @@ impl Program {
     }
 
     fn queue(pending: &mut VecDeque<i16>, stereo: &[i16]) {
-        pending.extend(stereo.as_chunks::<2>().0.iter().map(|p| ((i32::from(p[0]) + i32::from(p[1])) / 2) as i16));
-        let excess = pending.len().saturating_sub(5 * FRAME as usize);
+        pending.extend(stereo);
+        let excess = (pending.len() / 2).saturating_sub(5 * FRAME as usize) * 2;
         pending.drain(..excess);
     }
 
     pub fn mix(&self, microphone: &mut [i16]) {
         let mut pending = self.pending.lock().unwrap();
-        let count = microphone.len().min(pending.len());
-        for (voice, sound) in microphone.iter_mut().zip(pending.drain(..count)) {
-            *voice = voice.saturating_add(sound);
+        let count = microphone.len().min(pending.len() / 2);
+        for voice in &mut microphone[..count] {
+            let left = i32::from(pending.pop_front().unwrap());
+            let right = i32::from(pending.pop_front().unwrap());
+            *voice = voice.saturating_add(((left + right) / 2) as i16);
         }
     }
 }
