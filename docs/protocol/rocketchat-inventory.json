@@ -6499,19 +6499,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 509,
+      "line": 519,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 527,
+      "line": 537,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 720,
+      "line": 730,
       "kind": "url",
       "surface": "/api/csa"
     },
