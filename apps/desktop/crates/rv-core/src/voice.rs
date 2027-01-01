@@ -454,7 +454,7 @@ struct Shared {
     /// A screen's sound carries this call's voices too (off: the apps' sound only).
     share_call: bool,
     /// Whether a share counts only once the call's provider took it.
-    share_vetted: bool,
+    external_call: bool,
     screen_sound: Option<tokio::sync::watch::Sender<bool>>,
     /// What the last list of screens and windows named.
     listed: Vec<ScreenSource>,
@@ -737,7 +737,7 @@ impl VoiceController {
                     input: None,
                     output: None,
                     share_call: false,
-                    share_vetted: false,
+                    external_call: false,
                     screen_sound: None,
                     listed: vec![],
                     devices: vec![],
@@ -805,6 +805,11 @@ impl VoiceController {
     pub fn snapshot(&self) -> Snapshot {
         self.inner.shared.lock().unwrap().snapshot.clone()
     }
+
+    pub fn is_external_call(&self) -> bool {
+        self.inner.shared.lock().unwrap().external_call
+    }
+
     /// The latest frame of someone's camera or screen in the current session
     /// (this side's own included, as a preview), None when it shows nothing.
     pub fn frame(&self, identity: &str, source: VideoSource) -> Option<VideoFrame> {
@@ -1086,8 +1091,8 @@ impl VoiceController {
         let token = video_token();
         let (sound, requested) = tokio::sync::watch::channel(false);
         let commands = self.inner.update(|s| {
-            s.share_vetted = matches!(connect, Command::ConnectExternal { .. });
-            s.screen_sound = s.share_vetted.then_some(sound);
+            s.external_call = matches!(connect, Command::ConnectExternal { .. });
+            s.screen_sound = s.external_call.then_some(sound);
             s.listed.clear();
             s.snapshot = Snapshot {
                 room: Some(room.clone()),
@@ -1201,7 +1206,7 @@ impl VoiceController {
                 return None;
             }
             s.snapshot.sharing = true;
-            s.snapshot.share_accepted = !s.share_vetted;
+            s.snapshot.share_accepted = !s.external_call;
             s.snapshot.share_source = s.listed.iter().find(|listed| Some(&listed.id) == source.as_ref()).cloned();
             s.snapshot.share_taken_by = None;
             s.snapshot.error = None;
@@ -1225,7 +1230,7 @@ impl VoiceController {
     }
     pub fn toggle_screen_sound(&self) {
         self.inner.update(|s| {
-            if s.share_vetted && s.snapshot.can_share_sound() {
+            if s.external_call && s.snapshot.can_share_sound() {
                 s.snapshot.screen_sound = !s.snapshot.screen_sound;
                 if s.snapshot.error.as_deref() == Some("screen_audio_unavailable") {
                     s.snapshot.error = None;
@@ -1296,7 +1301,7 @@ impl VoiceController {
 
     /// The call goes on over a connection its share is yet to be taken on.
     pub(crate) fn share_unsettled(&self) {
-        self.inner.update(|s| s.snapshot.share_accepted &= !s.share_vetted);
+        self.inner.update(|s| s.snapshot.share_accepted &= !s.external_call);
     }
 
     /// Ends this side's share, which nothing but the user starts again.

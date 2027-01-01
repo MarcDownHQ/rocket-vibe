@@ -102,6 +102,7 @@ struct VoiceOccupants: View {
 struct VoiceVideo: View {
     /// The latest frame newer than a serial (empty pixels when none is newer).
     let fetch: (UInt64) -> VoiceFrame?
+    private var pollInterval: UInt64 = 40_000_000
     let identity: String
     var fill = false
     /// Said until the first picture comes.
@@ -127,6 +128,7 @@ struct VoiceVideo: View {
     init(call: JitsiCallSession, member: VoiceMember, screen: Bool = false, fill: Bool = false, waiting: String? = nil) {
         self.waiting = waiting
         identity = member.id + (screen ? "/screen" : "/camera")
+        if screen && !member.local && call.isTeams() { pollInterval = 20_000_000 }
         self.fill = fill
         fetch = { call.frame(member: member.id, local: member.local, screen: screen, since: $0) }
     }
@@ -153,7 +155,7 @@ struct VoiceVideo: View {
             image = nil
             while !Task.isCancelled {
                 poll()
-                try? await Task.sleep(nanoseconds: 40_000_000)
+                try? await Task.sleep(nanoseconds: pollInterval)
             }
         }
     }

@@ -147,7 +147,7 @@ impl Controls {
 }
 
 /// A camera or screen of this device's session: a picture redrawn when a new
-/// frame arrived (`VoiceController::frame`, polled 25 times a second while shown).
+/// frame arrived (`VoiceController::frame`, polled while shown).
 pub(crate) fn video_view(
     voice: &VoiceController,
     identity: &str,
@@ -168,6 +168,10 @@ pub(crate) fn following_view(
     picture.set_overflow(gtk::Overflow::Hidden);
     let (weak, voice) = (picture.downgrade(), voice.clone());
     let mut shown = 0;
+    let motion = source == VideoSource::Screen
+        && voice.is_external_call()
+        && !identity.borrow().starts_with(&thumbnail(""))
+        && identity.borrow().as_str() != rv_core::voice::LOCAL_PREVIEW;
     let mut draw = move || {
         let Some(picture) = weak.upgrade() else { return glib::ControlFlow::Break };
         if !picture.is_mapped() {
@@ -197,7 +201,7 @@ pub(crate) fn following_view(
         glib::ControlFlow::Continue
     };
     draw();
-    glib::timeout_add_local(std::time::Duration::from_millis(40), draw);
+    glib::timeout_add_local(std::time::Duration::from_millis(if motion { 20 } else { 40 }), draw);
     picture
 }
 

@@ -9,6 +9,14 @@ const slot = (streamId: number, label: Label): VideoSlot => ({ streamId, stream:
 const bytes = (frame: number[], json: string) => Uint8Array.from([...frame, ...new TextEncoder().encode(json)]);
 
 describe('Teams data channel', () => {
+  test('meeting screens allow thirty full HD frames per second', () => {
+    const request = new Channel(213).request(212, 425, true);
+    assert.deepEqual(request.controlInfo, {
+      sourceId: 425,
+      streamMsid: 212,
+      fmtParams: [{ 'max-fps': 3000, 'max-fs': 8160, 'max-mbps': 8160 * 30, 'profile-level-id': '64001f' }],
+    });
+  });
   test('a request is framed as the web client frames it', () => {
     const channel = new Channel(213);
     const syn = channel.syn();

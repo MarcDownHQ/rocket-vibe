@@ -1971,7 +1971,7 @@ impl Videos {
                 continue;
             }
             let Some((_, track)) = self.tracks.get(&id) else { continue };
-            let shown = Watched::start(track.clone(), source, member, frames.clone());
+            let shown = Watched::start(track.clone(), source, member, frames.clone(), self.out.external);
             self.watched.insert(id, shown);
         }
     }

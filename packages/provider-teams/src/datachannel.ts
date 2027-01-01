@@ -74,11 +74,9 @@ export class Channel {
   }
 
   /** Asks for `source` on the section of `stream` (or nothing there with null): the request, numbered on from the last. */
-  request(stream: number, source: number | null, screen: boolean): Record<string, unknown> {
+  request(stream: number, source: number | null, _screen: boolean): Record<string, unknown> {
     this.requests += 1;
-    const format = screen
-      ? { 'max-fps': 1500, 'max-fs': 8160, 'max-mbps': 135000, 'profile-level-id': '64001f' }
-      : { 'max-fps': 3000, 'max-fs': 8160, 'max-mbps': 244800, 'profile-level-id': '64001f' };
+    const format = { 'max-fps': 3000, 'max-fs': 8160, 'max-mbps': 244800, 'profile-level-id': '64001f' };
     return { controlInfo: { fmtParams: [format], sourceId: source ?? -1, streamMsid: stream }, sequenceNumber: this.requests };
   }
 
