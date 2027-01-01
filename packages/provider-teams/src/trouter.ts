@@ -211,8 +211,8 @@ export type TrouterOptions = {
   refreshPresence?: () => Promise<DdpEvent[]>;
   /** Declares the chat registration as a presence endpoint (`announceEndpoint`). */
   announce?: (registration: string, online: boolean) => Promise<void>;
-  /** How long the calls socket waits before connecting again after a loss. */
-  callsRetryMs?: number;
+  /** Spreads the calls socket's attempts, between 0 and 1. */
+  random?: () => number;
 };
 
 const clientInfo = (ua: string) => JSON.stringify({ cv: '2026.10.0.1', ua, hr: '', v: '1415/26.10.0.0' });
@@ -225,6 +225,16 @@ const RENEWAL_MARGIN_MS = 60_000;
 const RENEWAL_WAIT_MS = 5_000;
 const RENEWAL_WAIT_MAX_MS = 120_000;
 const PRESENCE_EVERY_MS = 120_000;
+/** How long the calls socket waits before connecting again after a loss, each up to a fifth longer and the first one anything up to itself. */
+const CALLS_RETRY_MS = [1000, 2000, 4000, 8000, 15_000, 30_000];
+/** How long the calls socket holds before its next loss counts as a first one. */
+const CALLS_STEADY_MS = 60_000;
+/** How long calls may be out of reach before it is said. */
+const UNREACHED_MS = 30_000;
+/** How long before its end a calls socket is replaced. */
+const HANDOVER_MS = 60_000;
+/** How long a replaced socket stays for what was already on its way. */
+const RETIRING_MS = 1000;
 /** How often an endpoint kept online says it is active again (Unified Presence turns one Away after ~5 min). */
 const ACTIVITY_EVERY_MS = 150_000;
 
@@ -234,6 +244,11 @@ export function renewalPause(asked: number | null, wait: number, left: number): 
   return pause + RENEWAL_MARGIN_MS < left ? pause : null;
 }
 
+export function callsPause(failures: number, random: number): number {
+  const wait = CALLS_RETRY_MS[Math.min(failures, CALLS_RETRY_MS.length - 1)]!;
+  return failures === 0 ? wait * random : wait * (1 + random / 5);
+}
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
   const promise = new Promise<void>((r) => { resolve = r; });
@@ -241,14 +256,25 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 /** The chat socket; calls ring on a second socket of their own, which it
- *  opens and closes with itself: since December 2026 a calling registration
+ *  opens once registered and keeps through its own losses: since December 2026 a calling registration
  *  on the chat socket's path silences its chat pushes. */
 export class TeamsTrouter implements Listener {
   state: DdpState = 'closed';
   private readonly app: { appId: string; templateKey: string };
-  private readonly calls: TeamsTrouter | null;
-  private readonly callsRetryMs: number;
+  private readonly options: TrouterOptions;
+  /** The calls socket, what is taking over from it, and every one still open. */
+  private calls: TeamsTrouter | null = null;
+  private nextCalls: TeamsTrouter | null = null;
+  private readonly callSockets = new Set<TeamsTrouter>();
+  private callsWanted = false;
+  private callsFailures = 0;
+  private callsSince: number | null = null;
   private callsRetry: ReturnType<typeof setTimeout> | null = null;
+  private unreached: ReturnType<typeof setTimeout> | null = null;
+  private lost = false;
+  private readonly lostListeners = new Set<() => void>();
+  /** Called when a calls socket is about to end. */
+  private ending: (() => void) | null = null;
   private readonly tokens: TeamsTokens;
   private readonly expand: Expand;
   private readonly fetcher: typeof fetch;
@@ -269,13 +295,16 @@ export class TeamsTrouter implements Listener {
   private lastTraffic = 0;
   private timers: ReturnType<typeof setInterval>[] = [];
   private expiry?: ReturnType<typeof setTimeout>;
+  private handover?: ReturnType<typeof setTimeout>;
   private renewal?: ReturnType<typeof setTimeout>;
   private armed = deferred();
 
-  private readonly epid = endpointId();
+  private readonly epid: string;
 
-  constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}, app = CHAT_APP) {
+  constructor(tokens: TeamsTokens, expand: Expand, options: TrouterOptions = {}, app = CHAT_APP, epid = endpointId()) {
     this.app = app;
+    this.epid = epid;
+    this.options = options;
     this.tokens = tokens;
     this.expand = expand;
     this.fetcher = options.fetch ?? fetch;
@@ -284,25 +313,104 @@ export class TeamsTrouter implements Listener {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.refreshPresence = options.refreshPresence ?? null;
     this.announce = options.announce ?? null;
-    this.callsRetryMs = options.callsRetryMs ?? 20_000;
-    this.calls = app === CHAT_APP ? new TeamsTrouter(tokens, expand, { ...options, refreshPresence: undefined, announce: undefined }, CALL_APP) : null;
-    this.calls?.onEvent((event) => this.emit(event));
-    this.calls?.onLoss(() => this.retryCalls());
   }
 
   private get chat(): boolean {
-    return this.calls !== null;
+    return this.app === CHAT_APP;
+  }
+
+  /** Whether calls have been out of this account's reach for a while. */
+  callsLost(): boolean {
+    return this.lost;
+  }
+
+  onCallsLost(listener: () => void): () => void {
+    this.lostListeners.add(listener);
+    return () => this.lostListeners.delete(listener);
+  }
+
+  private callSocket(epid?: string): TeamsTrouter {
+    const socket = new TeamsTrouter(this.tokens, this.expand, { ...this.options, refreshPresence: undefined, announce: undefined }, CALL_APP, epid);
+    socket.onEvent((event) => this.emit(event));
+    socket.onLoss(() => {
+      this.callSockets.delete(socket);
+      if (this.calls !== socket) return;
+      this.reached(false);
+      if (this.nextCalls === null) this.retryCalls();
+    });
+    socket.ending = () => void this.replaceCalls(socket);
+    this.callSockets.add(socket);
+    return socket;
   }
 
   private startCalls(): void {
-    const calls = this.calls;
-    if (!calls || calls.state !== 'closed' || this.state !== 'authenticated') return;
-    void calls.connect().catch(() => this.retryCalls());
+    if (this.callsRetry) clearTimeout(this.callsRetry);
+    this.callsRetry = null;
+    if (!this.callsWanted || this.nextCalls !== null || (this.calls !== null && this.calls.state !== 'closed')) return;
+    const calls = this.calls = this.callSocket(this.calls?.epid);
+    this.reached(false);
+    void calls.connect().then(() => {
+      if (this.calls !== calls) return;
+      this.callsSince = Date.now();
+      this.reached(true);
+    }, () => {
+      this.callSockets.delete(calls);
+      if (this.calls === calls) this.retryCalls();
+    });
   }
 
   private retryCalls(): void {
-    if (this.callsRetry || this.state !== 'authenticated') return;
-    this.callsRetry = setTimeout(() => { this.callsRetry = null; this.startCalls(); }, this.callsRetryMs);
+    if (this.callsRetry || !this.callsWanted) return;
+    if (this.callsSince !== null && Date.now() - this.callsSince >= CALLS_STEADY_MS) this.callsFailures = 0;
+    this.callsSince = null;
+    const pause = callsPause(this.callsFailures++, (this.options.random ?? Math.random)());
+    this.callsRetry = setTimeout(() => this.startCalls(), pause);
+  }
+
+  /** Opens and registers the next calls socket before the one about to end closes. */
+  private async replaceCalls(ending: TeamsTrouter): Promise<void> {
+    if (this.calls !== ending || this.nextCalls !== null || ending.state !== 'authenticated') return;
+    // Renewed while its successor registers, the old address could be the one kept.
+    clearTimeout(ending.renewal);
+    const next = this.nextCalls = this.callSocket(ending.epid);
+    const opened = await next.connect().then(() => true, () => false);
+    if (this.nextCalls !== next) return;
+    this.nextCalls = null;
+    if (opened) {
+      this.calls = next;
+      this.reached(true);
+      setTimeout(() => { this.callSockets.delete(ending); ending.close(); }, RETIRING_MS);
+      return;
+    }
+    this.callSockets.delete(next);
+    if (ending.state === 'authenticated') setTimeout(() => void this.replaceCalls(ending), RENEWAL_WAIT_MS);
+    else this.retryCalls();
+  }
+
+  private stopCalls(): void {
+    this.callsWanted = false;
+    if (this.callsRetry) clearTimeout(this.callsRetry);
+    this.callsRetry = this.nextCalls = this.callsSince = null;
+    this.callsFailures = 0;
+    for (const socket of this.callSockets) socket.close();
+    this.callSockets.clear();
+    this.reached(true);
+  }
+
+  private reached(up: boolean): void {
+    if (!up) {
+      this.unreached ??= setTimeout(() => this.sayLost(true), UNREACHED_MS);
+      return;
+    }
+    if (this.unreached) clearTimeout(this.unreached);
+    this.unreached = null;
+    this.sayLost(false);
+  }
+
+  private sayLost(lost: boolean): void {
+    if (this.lost === lost) return;
+    this.lost = lost;
+    for (const listener of [...this.lostListeners]) listener();
   }
 
   /** Turns "Keep my status online" on or off, said on the socket at once. */
@@ -476,7 +584,13 @@ export class TeamsTrouter implements Listener {
         void refresh().then((events) => { if (this.state !== 'closed') for (const e of events) this.emit(e); }).catch(() => {});
       }, PRESENCE_EVERY_MS));
     }
-    this.startCalls();
+    if (this.chat) {
+      this.callsWanted = true;
+      this.startCalls();
+    } else if (Number.isFinite(expires)) {
+      const left = expires - Date.now();
+      this.handover = setTimeout(() => this.ending?.(), Math.min(left - Math.min(HANDOVER_MS, left / 2), 2_147_483_647));
+    }
   }
 
   /** This socket's chat events, or calls, under its endpoint id as the web app
@@ -557,6 +671,7 @@ export class TeamsTrouter implements Listener {
 
   close(): void {
     this.closedOnPurpose = true;
+    this.stopCalls();
     this.ws?.close();
     this.cleanUp();
   }
@@ -565,12 +680,11 @@ export class TeamsTrouter implements Listener {
     if (this.state === 'closed' && this.ws === null) return;
     const established = this.state === 'authenticated';
     clearTimeout(this.expiry);
+    clearTimeout(this.handover);
     clearTimeout(this.renewal);
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
-    if (this.callsRetry) clearTimeout(this.callsRetry);
-    this.callsRetry = null;
-    this.calls?.close();
+    this.route = null;
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;

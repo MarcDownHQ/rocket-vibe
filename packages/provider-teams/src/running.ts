@@ -26,6 +26,11 @@ const SETTLED_MS = 5000;
 const GROUP_RECEIVERS = 3;
 /** How often the socket's route, and what is due again, are looked at. */
 const CHECK_MS = 2000;
+/** How long a refused address waits before it is told again. */
+const TELL_AGAIN_MS = [1000, 2000, 4000, 8000, 15_000];
+/** What one of Teams' two sides of a call is still to be told. */
+type Telling = { at: number | null; failures: number };
+const NOTHING_TO_TELL: Telling = { at: null, failures: 0 };
 /** How long Teams may take to answer an offer of this side's before it is taken back. */
 const ANSWER_MS = 35_000;
 /** How long an offer goes out again while Teams has another negotiation running or answers nothing: its desktop client was seen refusing for 50 s. */
@@ -469,6 +474,9 @@ class RunningCall {
   private check: ReturnType<typeof setInterval> | undefined;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private keeping: ReturnType<typeof setTimeout> | undefined;
+  /** The address this call is reached at, still to be told to its leg and to its conversation. */
+  private telling = { leg: NOTHING_TO_TELL, conversation: NOTHING_TO_TELL };
+  private tellingAgain: ReturnType<typeof setTimeout> | undefined;
   private keepEvery = keepAliveMs(null);
   private keepFailures = 0;
   private readonly roster = new Map<string, { name: string; muted: boolean }>();
@@ -592,11 +600,16 @@ class RunningCall {
 
   /** Posts on the call; false when refused, for a step the call goes on without. */
   private async post(step: Step, link: string, body: Doc): Promise<boolean> {
+    return (await this.refusal(step, link, body)) === null;
+  }
+
+  /** The status a post was refused with, 0 when it got no answer; null once taken. */
+  private async refusal(step: Step, link: string, body: Doc): Promise<number | null> {
     try {
       await noted(this.deps, step, this.deps.post(link, this.chain, body));
-      return true;
-    } catch {
-      return false;
+      return null;
+    } catch (error) {
+      return statusOf(error);
     }
   }
 
@@ -626,6 +639,7 @@ class RunningCall {
     this.done = true;
     clearTimeout(this.ringing);
     clearTimeout(this.keeping);
+    clearTimeout(this.tellingAgain);
     clearInterval(this.check);
     this.announced();
     this.waitNoMore();
@@ -694,8 +708,9 @@ class RunningCall {
     if (route !== null && route !== this.caller.surl) {
       this.caller.surl = route;
       this.record?.step('address', 'changed');
-      await this.register();
-      await this.renewNotifications();
+      const now = Date.now();
+      this.telling = { leg: { at: now, failures: 0 }, conversation: { at: now, failures: 0 } };
+      await this.tellRoute();
     }
     if (this.offered !== null && Date.now() - this.offered.at > ANSWER_MS) {
       this.record?.step('new offer', 'never answered');
@@ -703,6 +718,39 @@ class RunningCall {
     }
     await this.tell();
     await this.speak(true);
+  }
+
+  /** Tells the call's address to those who have not taken it yet. */
+  private async tellRoute(): Promise<void> {
+    const due = ({ at }: Telling) => at !== null && at <= Date.now();
+    const leg = due(this.telling.leg), conversation = due(this.telling.conversation);
+    if (this.deps.route && this.deps.route() !== this.caller.surl) {
+      // Nothing is told while the address itself is gone.
+      const later = ({ at, failures }: Telling): Telling => ({ at: at === null ? null : Math.max(at, Date.now() + CHECK_MS), failures });
+      this.telling = { leg: later(this.telling.leg), conversation: later(this.telling.conversation) };
+      return this.tellLater();
+    }
+    const { callLeg } = this.leg, links = this.link('notificationLinks');
+    const [onLeg, onConversation] = await Promise.all([
+      leg && callLeg !== null ? this.refusal('call leg', callLeg, registerOnLegBody(this.caller)) : null,
+      conversation && links !== null ? this.refusal('notification links', links, notificationLinksBody(this.caller)) : null,
+    ]);
+    if (leg) this.telling.leg = this.afterTelling(this.telling.leg, onLeg);
+    if (conversation) this.telling.conversation = this.afterTelling(this.telling.conversation, onConversation);
+    this.tellLater();
+  }
+
+  /** Told, or with nobody to tell; again later when it was refused. */
+  private afterTelling({ failures }: Telling, refused: number | null): Telling {
+    if (refused === null || refused === 404 || refused === 410) return NOTHING_TO_TELL;
+    return { at: Date.now() + TELL_AGAIN_MS[Math.min(failures, TELL_AGAIN_MS.length - 1)]!, failures: failures + 1 };
+  }
+
+  private tellLater(): void {
+    clearTimeout(this.tellingAgain);
+    const next = Math.min(this.telling.leg.at ?? Infinity, this.telling.conversation.at ?? Infinity);
+    if (this.done || next === Infinity) return;
+    this.tellingAgain = setTimeout(() => this.step(() => this.tellRoute()), Math.max(0, next - Date.now()));
   }
 
   private async renewNotifications(): Promise<void> {
@@ -740,7 +788,8 @@ class RunningCall {
     const leg = this.leg.callLeg;
     if (leg === null) return;
     this.keepFailures = 0;
-    await this.post('call leg', leg, registerOnLegBody(this.caller));
+    this.telling.leg = this.afterTelling(NOTHING_TO_TELL, await this.refusal('call leg', leg, registerOnLegBody(this.caller)));
+    this.tellLater();
     this.keepAlive(this.keepEvery);
   }
 

@@ -312,6 +312,13 @@ export function createTeamsProvider(session: Session, rest: TokenRejection, gene
       }
       const link = declines.get(id); declines.delete(id); if (link) await client.declineCall(link);
     } },
+    ...(listener instanceof TeamsTrouter ? { callsLost: {
+      read: () => listener.callsLost() && listener.state === 'authenticated',
+      subscribe: (told: () => void) => {
+        const stop = [listener.onCallsLost(told), listener.onUp(told)];
+        return () => { for (const end of stop) end(); };
+      },
+    } } : {}),
     callSignal: (event: DdpEvent) => {
       if (event.collection !== CALL_COLLECTION) return null;
       const signal = callSignal(event.args[0] as CallPush, session.userId);
