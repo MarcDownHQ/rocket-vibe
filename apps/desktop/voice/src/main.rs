@@ -9,6 +9,7 @@
 //! of the camera and the screen, for headless tests.
 mod audio;
 mod call;
+mod ceiling;
 mod gathering;
 mod h264;
 mod pcm_rate;
@@ -450,6 +451,7 @@ impl Voice {
             | Command::RemoteAnswer { .. }
             | Command::OfferRejected { .. }
             | Command::Signalling { .. }
+            | Command::ScreenWanted { .. }
             | Command::NewOffer
             | Command::RemoteRoster { .. }
             | Command::RemoteVideos { .. }

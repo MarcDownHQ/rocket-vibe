@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ceiling::Ceiling;
 use crate::pcm_rate::{Decimator, upsampled};
 
 use livekit::webrtc::audio_source::AudioSourceOptions;
@@ -296,6 +297,8 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
     let mut samples = tokio::time::interval_at(tokio::time::Instant::now() + SAMPLE_EVERY, SAMPLE_EVERY);
     samples.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sampler = Sampler::default();
+    let mut look = tokio::time::interval(Duration::from_secs(1));
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             command = commands.recv() => match command {
@@ -419,6 +422,12 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                     }
                     call.publish(session.local_id());
                 }
+                Some(Ok(Command::ScreenWanted { blocks, rate, bits, fresh })) => {
+                    if let Some(video) = &mut call.video {
+                        video.ceiling = Ceiling { blocks, rate, bits };
+                        video.hold_down(fresh);
+                    }
+                }
                 Some(Ok(Command::SendData { data })) => {
                     call.outbox.push((data, true));
                     call.flush();
@@ -452,8 +461,10 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                         session.leave().await;
                         return Stop::Lost("connect_failed".to_owned());
                     }
+                    // An answer still waiting for its candidates goes first.
                     if session.offers_in_turn()
-                        && call.pc.as_ref().is_some_and(|pc| pc.signaling_state() != SignalingState::Stable)
+                        && (call.answering.is_some()
+                            || call.pc.as_ref().is_some_and(|pc| pc.signaling_state() != SignalingState::Stable))
                     {
                         call.deferred = true;
                         continue;
@@ -570,7 +581,7 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 Peer::Refused(url) => call.gathering.refuse(&url),
                 Peer::Gathered => {
                     send_answer(call);
-                    if send_offer(session, call).await.is_err() {
+                    if send_offer(session, call).await.is_err() || offer_deferred(session, call).await.is_err() {
                         return Stop::Lost("other".to_owned());
                     }
                 }
@@ -663,10 +674,16 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 if let Some(pc) = &call.pc
                     && let Ok(stats) = pc.get_stats().await
                 {
-                    let sample = sampler.sample(&stats, |track| {
-                        call.video.as_ref().is_some_and(|v| v.watched.get(track).is_some_and(|w| w.source() == Source::Screen))
-                    });
+                    let sample = sampler.sample(&stats, |track| call.is_screen(track));
                     emit(Event::Media { sample });
+                }
+            }
+            _ = look.tick(), if call.connected && call.through_server(&*session) && call.sees_screen() => {
+                if let Some(pc) = &call.pc
+                    && let Ok(stats) = pc.get_stats().await
+                {
+                    let (pictures, packets) = shared_screen(&stats, |track| call.is_screen(track));
+                    emit(Event::SharedScreen { pictures, packets });
                 }
             }
             _ = activity.tick() => {
@@ -682,6 +699,9 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 let early = session.leaves_early();
                 if call.answering.as_ref().is_some_and(|(_, at)| call.waited(at.elapsed(), early)) {
                     send_answer(call);
+                    if offer_deferred(session, call).await.is_err() {
+                        return Stop::Lost("other".to_owned());
+                    }
                 }
                 if call.offering.as_ref().is_some_and(|(_, at)| {
                     call.waited(at.elapsed(), early)
@@ -894,7 +914,10 @@ impl CallSignaling for External {
 /// The offer the provider wanted while the last one waited, once the
 /// connection is stable again.
 async fn offer_deferred<S: CallSignaling>(session: &mut S, call: &mut Call) -> Result<(), rv_call::Error> {
-    if !call.deferred || call.pc.as_ref().is_none_or(|pc| pc.signaling_state() != SignalingState::Stable) {
+    if !call.deferred
+        || call.answering.is_some()
+        || call.pc.as_ref().is_none_or(|pc| pc.signaling_state() != SignalingState::Stable)
+    {
         return Ok(());
     }
     call.deferred = false;
@@ -1088,6 +1111,16 @@ impl Sampler {
         self.0 = now;
         sample
     }
+}
+
+/// The pictures decoded and the packets received of the others' shared screen.
+fn shared_screen(stats: &[RtcStats], is_screen: impl Fn(&str) -> bool) -> (u64, u64) {
+    stats.iter().fold((0, 0), |(pictures, packets), stat| match stat {
+        RtcStats::InboundRtp(s) if is_screen(&s.inbound.track_identifier) => {
+            (pictures + u64::from(s.inbound.frames_decoded), packets + s.received.packets_received)
+        }
+        _ => (pictures, packets),
+    })
 }
 
 fn picture(width: u32, height: u32, rate: f64) -> Option<Picture> {
@@ -1402,6 +1435,14 @@ impl Call {
         self.data_label.is_some() || session.data_channel().is_some()
     }
 
+    fn is_screen(&self, track: &str) -> bool {
+        self.video.as_ref().is_some_and(|v| v.watched.get(track).is_some_and(|w| w.source() == Source::Screen))
+    }
+
+    fn sees_screen(&self) -> bool {
+        self.video.as_ref().is_some_and(|v| v.watched.values().any(|w| w.source() == Source::Screen))
+    }
+
     /// Receive-only video sections on the peer connection until there are `wanted`.
     fn add_receivers(&mut self, wanted: usize) {
         let Some(pc) = &self.pc else { return };
@@ -1504,6 +1545,9 @@ impl Call {
         if level_now != self.input_level {
             self.input_level = level_now;
             emit(Event::InputLevel { level: level_now });
+        }
+        if let Some(video) = &mut self.video {
+            video.hold_down(false);
         }
         self.publish(me);
     }
@@ -1626,6 +1670,10 @@ struct Videos {
     /// The peer connection's senders of this side's video, kept across a
     /// capture stopped and started again, and whether each carries a track.
     senders: HashMap<Source, (RtpSender, bool)>,
+    /// What the media server takes of the screen, and what its sender was last
+    /// held to, with the scale it goes out at.
+    ceiling: Ceiling,
+    held: (Ceiling, f64),
     /// What the provider was last told is sent.
     told: LocalVideo,
     /// Whether the screen goes on a session of its own
@@ -1668,6 +1716,8 @@ impl Videos {
             camera: None,
             screen: None,
             senders: HashMap::new(),
+            ceiling: Ceiling::default(),
+            held: (Ceiling::default(), 1.0),
             told: LocalVideo::default(),
             apart: false,
             shared: false,
@@ -1701,6 +1751,7 @@ impl Videos {
         let capture = match source {
             Source::Camera => video::camera(fake, frames, identity, internal),
             Source::Screen => {
+                self.ceiling = Ceiling::default();
                 let quality = quality.unwrap_or(ScreenQuality::DEFAULT).clamped();
                 video::screen(fake, chosen, quality, frames, identity, internal)
             }
@@ -1800,6 +1851,36 @@ impl Videos {
         }
     }
 
+    /// The screen sent within the ceiling, as its size and its sender change;
+    /// with `fresh`, a complete picture goes at once: an encoding that starts
+    /// again begins with one.
+    fn hold_down(&mut self, fresh: bool) {
+        let (Some((sender, true)), Some(local)) = (self.senders.get(&Source::Screen), &self.screen) else { return };
+        let ceiling = self.ceiling;
+        let (width, height) = local.capture.size();
+        let scale = ceiling.scale(width, height);
+        if self.held == (ceiling, scale) && !fresh {
+            return;
+        }
+        self.held = (ceiling, scale);
+        let set = |active: bool| {
+            let mut parameters = sender.parameters();
+            for encoding in &mut parameters.encodings {
+                encoding.active = active;
+                encoding.scale_resolution_down_by = Some(scale);
+                encoding.max_framerate = ceiling.rate.filter(|rate| *rate > 0).map(f64::from);
+                encoding.max_bitrate = ceiling.bits.filter(|bits| *bits > 0).map(|bits| u64::from(bits) * 1000);
+            }
+            if let Err(e) = sender.set_parameters(parameters) {
+                diagnose(&format!("call: the screen's ceiling: {e}"));
+            }
+        };
+        if fresh && !ceiling.paused() {
+            set(false);
+        }
+        set(!ceiling.paused());
+    }
+
     fn sending(&self) -> LocalVideo {
         let live = |source| self.senders.get(&source).is_some_and(|(_, live)| *live);
         LocalVideo { camera: live(Source::Camera), screen: if self.apart { self.shared } else { live(Source::Screen) } }
@@ -1852,6 +1933,7 @@ impl Videos {
         self.named.clear();
         self.listed = false;
         self.senders.clear();
+        (self.ceiling, self.held) = (Ceiling::default(), (Ceiling::default(), 1.0));
         self.told = LocalVideo::default();
         self.shared = false;
         for local in [&mut self.camera, &mut self.screen].into_iter().flatten() {

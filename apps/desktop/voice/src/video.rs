@@ -20,7 +20,7 @@ use rv_voice_protocol::{Event, ScreenKind, ScreenQuality, ScreenSource, thumbnai
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
@@ -281,9 +281,16 @@ pub struct Capture {
     stop: Arc<AtomicBool>,
     pub source: NativeVideoSource,
     tap: Tap,
+    size: Arc<AtomicU64>,
 }
 
 impl Capture {
+    /// The last picture's width and height.
+    pub fn size(&self) -> (u32, u32) {
+        let size = self.size.load(Ordering::Relaxed);
+        ((size >> 32) as u32, size as u32)
+    }
+
     /// Its pictures to `to` too, at most every `FRAME_INTERVAL`.
     pub fn tap(&self, to: std::sync::mpsc::SyncSender<(Source, I420Buffer)>) {
         *self.tap.lock().unwrap_or_else(|e| e.into_inner()) = Some(to);
@@ -307,6 +314,7 @@ struct Sink {
     shown: Option<Instant>,
     tap: Tap,
     tapped: Option<Instant>,
+    size: Arc<AtomicU64>,
     /// What is published at most, and how often a screen is captured.
     fit: (u32, u32),
     interval: Duration,
@@ -330,6 +338,7 @@ impl Sink {
         {
             self.tapped = Some(Instant::now());
         }
+        self.size.store(u64::from(buffer.width()) << 32 | u64::from(buffer.height()), Ordering::Relaxed);
         self.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, buffer));
     }
     fn fail(&self, code: &'static str) {
@@ -370,6 +379,7 @@ fn start(
     };
     let source = NativeVideoSource::new(resolution, screencast);
     let tap = Tap::default();
+    let size = Arc::new(AtomicU64::new(0));
     let sink = Sink {
         stop: stop.clone(),
         source: source.clone(),
@@ -380,6 +390,7 @@ fn start(
         shown: None,
         tap: tap.clone(),
         tapped: None,
+        size: size.clone(),
         fit,
         interval,
     };
@@ -391,7 +402,7 @@ fn start(
         (Source::Camera, false) => camera::run(sink),
         (Source::Screen, false) => desktop(sink, chosen),
     });
-    Capture { stop, source, tap }
+    Capture { stop, source, tap, size }
 }
 
 pub fn camera(
@@ -810,6 +821,7 @@ mod tests {
             shown: None,
             tap: Tap::default(),
             tapped: None,
+            size: Arc::default(),
             fit: SCREEN_FIT,
             interval: Duration::from_millis(10),
         };

@@ -20,6 +20,7 @@
 //! A remote answer connects the media and gives one sample of it.
 //! `ListScreens` names one screen and one window, with a 2 by 2 thumbnail of the
 //! window; `SetInputVolume` answers an input level of half the volume.
+//! `ScreenWanted` comes back as data, `wanted` and what it asks.
 use rv_voice_protocol::frames::{self, Header, Source};
 use rv_voice_protocol::{
     Command, ConnectionState, Device, Event, MediaSample, MediaState, Participant, ScreenKind, ScreenSource, VERSION,
@@ -247,6 +248,10 @@ fn main() {
                 publish(&me, &peer, &listed);
             }
             Command::ConnectPcm { .. } | Command::SendData { .. } => {}
+            Command::ScreenWanted { blocks, rate, bits, fresh } => {
+                let told = format!("wanted {blocks:?} {rate:?} {bits:?} {fresh}");
+                emit(Event::Data { data: told.into_bytes() });
+            }
             Command::RemoteEnded { reason } => return ended(&reason),
             Command::ConnectMattermost { server, channel_id, .. } => {
                 url = format!("{server}#{channel_id}");
@@ -287,6 +292,10 @@ fn main() {
                 if !unreachable {
                     offers.make(false);
                 }
+            }
+            Command::SetInput { device } if device.starts_with("screen:") => {
+                let mut told = device.split(':').skip(1).map(|n| n.parse().unwrap());
+                emit(Event::SharedScreen { pictures: told.next().unwrap(), packets: told.next().unwrap() });
             }
             Command::SetInput { device } | Command::SetOutput { device } => {
                 if !["", "mic-1", "spk-1"].contains(&device.as_str()) {

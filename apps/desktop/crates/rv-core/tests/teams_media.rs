@@ -43,19 +43,19 @@ fn teams_video(offer: &str) -> String {
         out.push_str(&media.split_whitespace().take(3).collect::<Vec<_>>().join(" "));
         out.push(' ');
         out.push_str(&payloads.join(" "));
-        out.push_str("\r\n");
-        for line in attrs.split_inclusive("\r\n") {
+        for line in attrs.lines() {
             let id = ["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"]
                 .iter()
                 .find_map(|prefix| line.strip_prefix(prefix))
                 .and_then(|v| v.split_once(' '))
                 .map(|(id, _)| id);
             if id.is_none_or(|id| id == "*" || payloads.contains(&id)) {
+                out.push_str("\r\n");
                 out.push_str(line);
             }
         }
     }
-    out
+    out.trim_end().to_owned() + "\r\n"
 }
 
 /// The description with its first two sections under each other's mid, as
@@ -303,6 +303,77 @@ async fn a_side_that_renumbers_its_sections_is_still_heard_and_seen() {
     teams.toggle(&mut here, VideoSource::Camera, false).await;
     teams.toggle(&mut here, VideoSource::Screen, true).await;
     tokio::join!(teams.voice.disconnect(), here.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn a_share_goes_on_across_a_new_connection() {
+    let mut teams = Peer::new("teams");
+    let mut here = Peer::new("here");
+    teams.voice.connect_external("call", teams.id, None, 0, false, vec![]).await.unwrap();
+    here.voice.connect_external_answering("call", here.id, vec![]).await.unwrap();
+    let local = teams.voice.local_offer().await.expect("initial offer");
+    teams.negotiate(&mut here, &local).await;
+    here.toggle(&mut teams, VideoSource::Screen, true).await;
+    for _ in 0..2 {
+        (teams.layout, here.layout) = (Layout::default(), Layout::default());
+        let offer = teams.voice.new_offer().await.expect("an offer on a new connection");
+        let offer = sdp::teams_offer(&offer, teams.sending(), &mut teams.layout);
+        let plain = sdp::plain_offer(&offer, &mut here.layout).unwrap();
+        let mut offers = here.voice.local_offers();
+        offers.mark_unchanged();
+        let answer = here.voice.answer_fresh_offer(&plain, None).await.expect("an answer");
+        assert!(!offers.has_changed().unwrap(), "no offer before the answer");
+        let answer = sdp::teams_answer(&answer, &offer, here.sending(), &here.layout);
+        teams.voice.remote_answer(&sdp::plain_answer(&answer, &mut teams.layout).unwrap()).await;
+        let moved = Instant::now();
+        timeout(Duration::from_secs(2), offers.changed()).await.expect("the share offered again").unwrap();
+        let offer = offers.borrow_and_update().clone().unwrap();
+        let told = sdp::teams_offer(&offer.sdp, here.sending(), &mut here.layout.clone());
+        assert!(told.contains("a=candidate:"), "{told}");
+        assert!(told.split("\r\nm=").skip(1).all(|section| section.split(' ').nth(1) != Some("9")), "{told}");
+        here.negotiate(&mut teams, &offer.sdp).await;
+        teams.video(&here, VideoSource::Screen, true).await;
+        eprintln!("the share was back after {:?}", moved.elapsed());
+        assert!(moved.elapsed() < Duration::from_secs(3), "{:?}", moved.elapsed());
+        tokio::join!(teams.sound(&here, true), here.sound(&teams, true));
+    }
+    tokio::join!(teams.voice.disconnect(), here.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
+async fn a_shared_screen_keeps_to_what_is_asked_of_it() {
+    let mut here = Peer::new("here");
+    let mut server = Peer::new("server");
+    here.voice.connect_external("call", here.id, None, 0, false, vec![]).await.unwrap();
+    server.voice.connect_external_answering("call", server.id, vec![]).await.unwrap();
+    let local = here.voice.local_offer().await.expect("initial offer");
+    here.negotiate(&mut server, &local).await;
+    here.toggle(&mut server, VideoSource::Screen, true).await;
+    let shown = || server.voice.frame("here", VideoSource::Screen).expect("the screen");
+    let until = async |what: &str, done: &dyn Fn(u32) -> bool| {
+        let start = Instant::now();
+        let reached = async {
+            while !done(shown().width) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        timeout(Duration::from_secs(5), reached).await.unwrap_or_else(|_| panic!("{what}: {:?}", shown()));
+        eprintln!("{what} after {:?}", start.elapsed());
+    };
+    let full = shown().width;
+    here.voice.screen_wanted(Some(920), Some(15), None, true).await;
+    until("smaller", &|width| width <= 640).await;
+    here.voice.screen_wanted(Some(0), None, None, false).await;
+    sleep(Duration::from_secs(1)).await;
+    let paused = shown().serial;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(shown().serial, paused, "nothing goes out while paused");
+    assert!(here.voice.snapshot().sharing);
+    here.voice.screen_wanted(None, None, None, true).await;
+    until("whole again", &|width| width == full).await;
+    tokio::join!(here.voice.disconnect(), server.voice.disconnect());
 }
 
 /// A TURN server that gives every allocation the relayed address 198.51.100.7,
