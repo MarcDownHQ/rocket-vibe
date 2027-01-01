@@ -959,6 +959,7 @@
     "apps/mobile/ui/sessionToken.ts",
     "apps/mobile/ui/settingsCategories.ts",
     "apps/mobile/ui/settingsSections.tsx",
+    "apps/mobile/ui/shareZoom.tsx",
     "apps/mobile/ui/sheetMargin.ts",
     "apps/mobile/ui/shownAccount.ts",
     "apps/mobile/ui/signInWebView.tsx",
@@ -6166,37 +6167,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3315,
+      "line": 3318,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3316,
+      "line": 3319,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3318,
+      "line": 3321,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3319,
+      "line": 3322,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3320,
+      "line": 3323,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3321,
+      "line": 3324,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

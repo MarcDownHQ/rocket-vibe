@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1048 production files scanned; 914 occurrences.
+1049 production files scanned; 914 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -859,12 +859,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1373](../../apps/mobile/ui/messages.ts#L1373) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1374](../../apps/mobile/ui/messages.ts#L1374) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1375](../../apps/mobile/ui/messages.ts#L1375) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3315](../../apps/mobile/ui/messages.ts#L3315) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3316](../../apps/mobile/ui/messages.ts#L3316) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3318](../../apps/mobile/ui/messages.ts#L3318) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3319](../../apps/mobile/ui/messages.ts#L3319) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3320](../../apps/mobile/ui/messages.ts#L3320) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3321](../../apps/mobile/ui/messages.ts#L3321) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3318](../../apps/mobile/ui/messages.ts#L3318) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3319](../../apps/mobile/ui/messages.ts#L3319) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3321](../../apps/mobile/ui/messages.ts#L3321) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3322](../../apps/mobile/ui/messages.ts#L3322) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3323](../../apps/mobile/ui/messages.ts#L3323) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3324](../../apps/mobile/ui/messages.ts#L3324) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |

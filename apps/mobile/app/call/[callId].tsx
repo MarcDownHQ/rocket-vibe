@@ -800,6 +800,15 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
   // A provider that gives only ids (a Slack huddle): each name read once.
   const [volume, setVolume] = useState(1);
   const [noise, setNoise] = useState(true);
+  const [screenAspect, setScreenAspect] = useState(0);
+  useEffect(() => {
+    if (client.kind !== 'teams') return;
+    const sub = VoiceNative?.addListener('media', news => {
+      const frame = news.kind === 'picture' && !news.own ? news : news.kind === 'sample' ? news.sample.screenReceived : null;
+      if (frame) setScreenAspect(frame.height > 0 ? frame.width / frame.height : 0);
+    });
+    return () => sub?.remove();
+  }, [client.kind]);
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const asked = useRef(new Set<string>());
   const unnamed = (snapshot?.participants ?? []).filter((p) => !p.local && !p.name).map((p) => p.identity).join(' ');
@@ -868,7 +877,8 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
       </Text>
       <SharingBanner c={c} engine={snapshot} onStop={() => void VoiceNative?.stopScreenShare()} />
       {sharer !== undefined && VoiceVideoView !== null ? (
-        <ScreenStage c={c} client={null} sharer={sharer} cards={cards} />
+        <ScreenStage c={c} client={null} sharer={sharer} cards={cards}
+          zoomAspect={client.kind === 'teams' && !sharing?.local ? screenAspect : undefined} />
       ) : (
         <View style={styles.grid} onLayout={e => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           {area.width > 0 && rows.map(row => (

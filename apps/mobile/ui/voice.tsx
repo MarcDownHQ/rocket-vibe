@@ -22,6 +22,7 @@ import { CryptoNative } from '../modules/crypto-native/index.ts';
 import { VoiceNative, VoiceVideoView } from '../modules/voice/index.ts';
 import type { NativeChat } from '../providers/vibez/chat.ts';
 import type { VoiceParticipant, VoiceRing } from '../providers/vibez/protocol.generated.ts';
+import { ShareZoom } from './shareZoom.tsx';
 import { useT } from './i18n.ts';
 import { useAvatarEtags } from './identities.tsx';
 import { AvatarTile } from './kit.tsx';
@@ -385,7 +386,7 @@ export function SharingBanner({ c, engine, onStop }: { c: Colors; engine: { shar
   );
 }
 
-function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen' | 'camera'; close: () => void }) {
+function FullscreenVideo({ uid, source, close, zoomAspect }: { uid: string; source: 'screen' | 'camera'; close: () => void; zoomAspect?: number }) {
   const t = useT();
   useEffect(() => {
     void VoiceNative?.followRotation?.(true);
@@ -395,9 +396,15 @@ function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen'
   return (
     <Modal visible transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent
       supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
-      <Pressable style={styles.fullscreen} onPress={close} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
-        <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
-      </Pressable>
+      {zoomAspect !== undefined ? (
+        <ShareZoom key={uid} aspect={zoomAspect} close={close}>
+          <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
+        </ShareZoom>
+      ) : (
+        <Pressable style={styles.fullscreen} onPress={close} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
+          <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
+        </Pressable>
+      )}
     </Modal>
   );
 }
@@ -406,7 +413,8 @@ function FullscreenVideo({ uid, source, close }: { uid: string; source: 'screen'
  * A shared screen on a stage that goes full screen at a tap, the people in a
  * narrow column at its right, cameras as thumbnails.
  */
-export function ScreenStage({ c, client, sharer, cards, press }: {
+export function ScreenStage({ c, client, sharer, cards, press, zoomAspect }: {
+  zoomAspect?: number;
   c: Colors; client: RestClient | null; sharer: VoiceCard; cards: VoiceCard[]; press?: (card: VoiceCard) => (() => void) | undefined;
 }) {
   const t = useT();
@@ -434,7 +442,7 @@ export function ScreenStage({ c, client, sharer, cards, press }: {
           {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} screen={card.screen && card.uid !== sharer.uid} onLongPress={press?.(card)} />)}
         </ScrollView>
       </View>
-      {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" close={() => setFullscreen(false)} />}
+      {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" zoomAspect={zoomAspect} close={() => setFullscreen(false)} />}
     </>
   );
 }
