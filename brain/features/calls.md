@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+In GPUI and GTK on Linux and Windows, start sharing and wait for Teams to accept. Then choose whether to include sound. A Windows window share captures the selected app. A whole display or a Linux share captures all other apps, including ones you cannot see. The call and the client's own sounds are excluded. Mute or deafen pauses shared sound too. Unmute with deafen off to resume, or stop sharing sound to keep the picture alone. Each new share starts silent (DEC-20270101-804667).
+
 On desktop, Teams rings and call updates use the same proxy settings as chat requests. This applies to signalling only. Audio, video and shared screens use their own media connections (DEC-20270101-514265).
 
 A phone number, personal account or group without a named chat can still ring. Desktop and mobile keep the invitation under its own call ID when no chat can be derived. They show the caller, label groups and let the recipient decline even if the invitation has no usable answer. Answering uses the invitation directly. The call window has no chat button in this case. See [DEC-20270101-a7c2d5](../decisions/DEC-20270101-a7c2d5-teams-roomless-calls.md).

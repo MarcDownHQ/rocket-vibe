@@ -264,6 +264,7 @@ On Windows with the actual Cairo renderer, GTK uses finite zero-blur green speak
   a **loopback TCP** connection the app listens on with a random token (`Command::Video`,
   `rv_voice_protocol::frames`): latest frame per track, stale ones dropped, never an end
   marker. `RV_VOICE_FAKE_VIDEO=pattern` replaces the camera and the screen.
+- **Teams screen sound** (DEC-20270101-804667) uses the same capture on Windows and Linux with call exclusion always on. It joins the processed microphone signal on the outgoing call track. Mute and deafen discard the capture and queued samples. The separate track below belongs to LiveKit.
 - **The screen's sound** (`voice/src/screen_audio.rs`), published beside the screen as its
   own `ScreenshareAudio` track (no echo cancellation, gain or noise suppression, 96 kb/s).
   Unpublishing it at the end of a share must leave the microphone alone: the sidecar holds
