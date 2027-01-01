@@ -6161,37 +6161,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3300,
+      "line": 3301,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3301,
+      "line": 3302,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3303,
+      "line": 3304,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3304,
+      "line": 3305,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3305,
+      "line": 3306,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3306,
+      "line": 3307,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },
