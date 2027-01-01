@@ -503,6 +503,17 @@ impl MessageList {
         self.rows.iter().map(|d| d.row.text.clone().unwrap_or_default()).collect()
     }
 
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selection.clear() {
+            self.autoscroll = None;
+            cx.notify();
+        }
+    }
+
+    pub fn has_selection(&self) -> bool {
+        !self.selection.is_empty()
+    }
+
     pub fn selection_text(&self) -> Option<String> {
         let chat = self.chat.as_ref();
         self.selection.text(|id| {

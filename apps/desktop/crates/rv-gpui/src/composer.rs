@@ -127,7 +127,7 @@ impl Drop for Composer {
 }
 
 impl Composer {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(list: &Entity<MessageList>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 8)
@@ -153,6 +153,24 @@ impl Composer {
             InputEvent::PressEnter { .. } => this.focus(window, cx),
             InputEvent::Change => this.keep(cx),
             _ => {}
+        })
+        .detach();
+        for focus in [field.read(cx).focus_handle(cx), subject.read(cx).focus_handle(cx)] {
+            let list = list.downgrade();
+            cx.on_focus(&focus, window, move |_, _, cx| {
+                let _ = list.update(cx, MessageList::clear_selection);
+            })
+            .detach();
+        }
+        cx.observe_in(list, window, |this, list, window, cx| {
+            if list.read(cx).has_selection() {
+                if !this.field.read(cx).selected_range().is_empty() {
+                    this.field.update(cx, |input, cx| input.unselect(window, cx));
+                }
+                if !this.subject.read(cx).selected_range().is_empty() {
+                    this.subject.update(cx, |input, cx| input.unselect(window, cx));
+                }
+            }
         })
         .detach();
         let staged = cx.new(|_| Staged::default());
