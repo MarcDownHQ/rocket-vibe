@@ -478,6 +478,70 @@ fn paths(call: &Call) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn refusing_a_call_before_media_connects_keeps_the_reason_after_cleanup() {
+    for (status, reason) in [(403, "not_allowed"), (404, "not_found"), (504, "timed_out"), (500, "connect_failed")] {
+        let (call, teams, line) = Call::idle(move |request| match request.path() {
+            "/api/v2/epconv" => respond(status, "private response"),
+            _ => service(request),
+        })
+        .await;
+        let error = ring(&teams, &call.voice, "Bob", &[BOB.into()], None, false, line).await.unwrap_err();
+        assert_eq!(error.status, status);
+        let snapshot = call.voice.snapshot();
+        assert_eq!(snapshot.room, None);
+        assert_eq!(snapshot.ended, Some(Ended::from_reason(reason)));
+        assert_eq!(call.asks_for("/api/v2/epconv"), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_late_refusal_does_not_replace_a_local_cancellation() {
+    let (call, teams, line) = Call::idle(|request| match request.path() {
+        "/api/v2/epconv" => Response { delay: Duration::from_millis(500), ..respond(403, "") },
+        _ => service(request),
+    })
+    .await;
+    let voice = call.voice.clone();
+    let placing = tokio::spawn(async move { ring(&teams, &voice, "Bob", &[BOB.into()], None, false, line).await });
+    call.asked("/api/v2/epconv", 1).await;
+    call.voice.disconnect().await;
+    assert_eq!(placing.await.unwrap().unwrap_err().status, 403);
+    assert_eq!(call.voice.snapshot().ended, Some(Ended::Left));
+}
+
+#[test]
+fn teams_keeps_the_reason_in_the_window_even_if_audio_never_connected() {
+    for (reason, key) in [
+        ("connection_failed", "call.end.media_failed"),
+        ("connect_failed", "call.end.join_failed"),
+        ("no_answer", "call.end.no_answer"),
+        ("not_allowed", "call.end.not_allowed"),
+        ("voice_unavailable", "call.end.unavailable_engine"),
+    ] {
+        let ended = Ended::from_reason(reason);
+        assert_eq!(ended.explained(), (key, None));
+        assert_ne!(rv_core::i18n::t(key), key);
+        for connected in [false, true] {
+            assert!(!ended.use_meeting_page(true, connected));
+        }
+    }
+    let failure = Ended::from_reason("connect_failed");
+    assert!(failure.use_meeting_page(false, false));
+    assert!(!failure.use_meeting_page(false, true));
+}
+
+#[test]
+fn retry_keeps_the_room_or_meeting_and_never_reuses_an_invitation() {
+    use rv_core::teams_call::Target;
+    for target in [Target::Room("chat".into()), Target::Join("meeting".into()), Target::People(vec![BOB.into()])] {
+        assert_eq!(target.retry().as_ref(), Some(&target));
+    }
+    assert_eq!(Target::Incoming("room".into()).retry(), Some(Target::Join("room".into())));
+    assert_eq!(Target::Incoming("teams-ring:123".into()).retry(), None);
+    assert_eq!(Target::Join("teams-ring:123".into()).retry(), None);
+}
+
+#[tokio::test]
 async fn leaving_while_the_relays_are_fetched_places_nothing() {
     let (call, teams, line) = Call::idle(slow("/trap/tokens", Duration::from_millis(700))).await;
     let voice = call.voice.clone();
