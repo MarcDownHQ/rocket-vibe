@@ -344,6 +344,30 @@ mod tests {
         assert!(p.translate("Hi", false).await.is_none());
     }
     #[test]
+    fn native_google_form_and_framed_response() {
+        let form = google_form("Salut [RVX1] & merci", "en");
+        let fields: Vec<_> = url::form_urlencoded::parse(form.as_bytes()).collect();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].0, "f.req");
+        let args = json!([["Salut [RVX1] & merci", "auto", "en", true], [null]]);
+        let batch: Value = serde_json::from_str(&fields[0].1).unwrap();
+        assert_eq!(batch, json!([[["MkEWBc", args.to_string(), null, "generic"]]]));
+        let parts = json!([["Hello [RVX1]."], ["Thanks!", null, true]]);
+        let reply = json!([null, [[[null, null, null, null, null, parts]]], "fr"]);
+        let frames = json!([["di", 42], ["wrb.fr", "MkEWBc", reply.to_string()]]);
+        let raw = format!(")]}}'\n\n{frames}");
+        let body = google_reply(raw.as_bytes()).unwrap();
+        let p = Settings { provider: "experimental".into(), target: "en".into(), ..Settings::default() };
+        let translated = p.parse(&body, &["@Sam".into()]).unwrap();
+        assert_eq!(translated.source, "fr");
+        assert_eq!(translated.text, "Hello @Sam. Thanks!");
+        assert!(p.parse(&body, &[]).is_none());
+        assert!(google_reply(raw.replace("MkEWBc", "other").as_bytes()).is_none());
+        assert!(google_reply(frames.to_string().as_bytes()).is_none());
+        assert!(google_reply(b"<html>Blocked</html>").is_none());
+    }
+
+    #[test]
     fn documented_responses_and_endpoint_validation() {
         let mut p =
             Settings { provider: "libre".into(), endpoint: "http://example.test".into(), ..Settings::default() };
