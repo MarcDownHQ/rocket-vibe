@@ -29,6 +29,8 @@ async function placed(hosted = false) {
   let offer: (sdp: string) => void = () => {};
   let sent: (now: { camera: boolean; screen: boolean }) => void = () => {};
   let route: string | null = 'https://t/';
+  let media: (news: { kind: 'state'; state: string }) => void = () => {}, up: (now: boolean) => void = () => {};
+  let restart: (fresh: boolean) => void = () => {};
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
   const window = { members: [] as string[], screens: [] as string[] };
   const shares = async (on: boolean) => {
@@ -58,6 +60,8 @@ async function placed(hosted = false) {
     me: { mri: ME, name: 'Me' },
     surl: 'https://t/',
     route: () => route,
+    up: (listener) => { up = listener; return () => {}; },
+    prove: () => { said.push('prove'); },
   };
   const engine: ExternalCallEngine = {
     start: async () => {},
@@ -69,7 +73,9 @@ async function placed(hosted = false) {
     newOffer: async () => { said.push('new offer'); return OFFER; },
     offerRejected: async () => { said.push('rejected'); },
     offerAgain: async () => { said.push('again'); },
-    offers: (listener) => { offer = listener; return () => {}; },
+    offers: (listener) => { offer = listener; restart = (fresh) => listener(OFFER, { restart: !fresh, fresh }); return () => {}; },
+    media: (listener) => { media = listener; return () => {}; },
+    signalling: async (now) => { said.push(now ? 'reachable' : 'unreachable'); },
     answer: async () => { said.push('answered'); },
     answerOffer: async (_sdp, renewal) => { said.push(renewal?.fresh ? 'fresh answer' : 'answer'); return OFFER; },
     roster: async (members) => { said.push(members); window.members = members.map(({ id }) => id); },
@@ -100,6 +106,9 @@ async function placed(hosted = false) {
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
     moves: (address: string | null) => { route = address; },
+    socket: async (now: boolean) => { up(now); await settle(); },
+    mediaIs: (state: string) => media({ kind: 'state', state }),
+    restarts: async (fresh: boolean) => { restart(fresh); await settle(); },
     told: (path: string, address: string) => asked(path).filter((body) => JSON.stringify(body).includes(address)).length,
     hangUp: () => push(callback(first), 'call/end', { callEnd: {} }),
   };
@@ -256,6 +265,51 @@ describe('a Teams call whose address moves', () => {
     assert.equal(call.share.accepted, true);
     await call.pass(5000);
     assert.equal(call.asked('/placed/offer').length, 1);
+    await call.hangUp();
+  });
+});
+
+describe('a Teams call whose media is cut', () => {
+  test('the sockets prove themselves, and the engine hears of the socket once its address is known', async () => {
+    const call = await placed();
+    await call.pickUp(call.link, 'placed');
+    call.mediaIs('connected');
+    assert.ok(!call.said.includes('prove'));
+    call.mediaIs('disconnected');
+    assert.ok(call.said.includes('prove'));
+    call.moves(null);
+    await call.socket(false);
+    assert.equal(call.said.at(-1), 'unreachable');
+    call.moves('https://t2/');
+    await call.socket(true);
+    assert.equal(call.said.at(-1), 'reachable');
+    await call.restarts(false);
+    assert.match(JSON.stringify(call.asked('/placed/offer').at(-1)), /https:\/\/t2\//);
+    await call.hangUp();
+  });
+
+  for (const fresh of [false, true]) {
+    test(`a restart ${fresh ? 'on a new connection ' : ''}refused over another negotiation goes out again`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      const call = await placed();
+      await call.pickUp(call.link, 'placed');
+      call.refuses.set('/placed/offer', 491);
+      await call.restarts(fresh);
+      assert.equal(call.asked('/placed/offer').length, 1);
+      t.mock.timers.tick(1500);
+      await call.settle();
+      assert.equal(call.said.at(-1), 'again');
+      assert.ok(!call.said.includes('rejected'));
+      await call.hangUp();
+    });
+  }
+
+  test('a restart whose request fails is handed back to the engine at once', async () => {
+    const call = await placed();
+    await call.pickUp(call.link, 'placed');
+    call.refuses.set('/placed/offer', 503);
+    await call.restarts(false);
+    assert.equal(call.said.at(-1), 'rejected');
     await call.hangUp();
   });
 });

@@ -51,8 +51,8 @@ const after = async (seconds: number) => { mock.timers.tick(seconds * 1000); awa
 function account(refuse: (url: string, body: Doc) => Error | null = () => null) {
   let route = 'https://t/one/';
   let push: (envelope: Doc) => void = () => {};
-  let up: (on: boolean) => void = () => {};
-  let media: (news: MediaNews) => void = () => {};
+  const ups = new Set<(on: boolean) => void>();
+  const medias = new Set<(news: MediaNews) => void>();
   let leave: (reason: string) => void = () => {};
   let placed: Doc = {};
   let id = 0;
@@ -70,12 +70,12 @@ function account(refuse: (url: string, body: Doc) => Error | null = () => null) 
   } as unknown as TeamsClient;
   const rooms = { entries: new Map([[ROOM, { entry: { members: [{ mri: ME }, { mri: THEM, friendlyName: 'Zed Quill' }] } }]]) } as unknown as TeamsRooms;
   const calls = teamsCalls(client, rooms, 'tenant', ME, {
-    route: () => route, pushes: (listener) => { push = listener; return () => {}; }, up: (listener) => { up = listener; return () => {}; }, id: () => `id${++id}`, name: 'Me',
+    route: () => route, pushes: (listener) => { push = listener; return () => {}; }, up: (listener) => { ups.add(listener); return () => ups.delete(listener); }, id: () => `id${++id}`, name: 'Me',
   });
   const engine: ExternalCallEngine = {
     start: async () => {}, offer: async () => OFFER, answer: async () => {}, roster: async () => {}, ended: async (reason) => { leave(reason); },
     left: () => new Promise((resolve) => { leave = resolve; }),
-    media: (listener) => { media = listener; return () => { media = () => {}; }; },
+    media: (listener) => { medias.add(listener); return () => medias.delete(listener); },
   };
   return {
     place: () => calls.placeExternal!(ROOM, engine),
@@ -85,7 +85,7 @@ function account(refuse: (url: string, body: Doc) => Error | null = () => null) 
       push({ url: `https://t/callAgent/${endpoint}/${random}/${path}/`, body });
       await settle();
     },
-    move: () => { route = 'https://t/two/'; }, up: (on: boolean) => up(on), media: (news: MediaNews) => media(news), hangUp: async () => { leave('client_initiated'); await settle(); },
+    move: () => { route = 'https://t/two/'; }, up: (on: boolean) => { for (const up of ups) up(on); }, media: (news: MediaNews) => { for (const media of medias) media(news); }, hangUp: async () => { leave('client_initiated'); await settle(); },
   };
 }
 
@@ -101,8 +101,9 @@ test('a call is told from its request to its end, and names nobody', async () =>
   call.up(false);
   call.media({ kind: 'state', state: 'disconnected' });
   await after(2);
-  call.up(true);
   call.move();
+  call.up(true);
+  await after(0);
   await after(4);
   call.media({ kind: 'state', state: 'connected' });
   await call.push('call/end', { callEnd: { code: 0, subCode: 5001, phrase: 'Zed Quill hung up' } });
@@ -121,9 +122,9 @@ test('a call is told from its request to its end, and names nobody', async () =>
     '30.000 socket: lost',
     '30.000 media connection: disconnected',
     '32.000 socket: back',
-    '36.000 address: changed',
-    '36.000 call leg: ok',
-    '36.000 notification links: ok',
+    '32.000 address: changed',
+    '32.000 call leg: ok',
+    '32.000 notification links: ok',
     '36.000 media connection: connected',
     '36.000 end: by Teams, remote_ended, code=0, sub_code=5001',
   ]);

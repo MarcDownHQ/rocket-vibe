@@ -51,6 +51,8 @@ export type ExternalCallEngine={
   offerRejected?:()=>Promise<void>;
   /** `offerRejected`, then a new offer of what this side sends now. */
   offerAgain?:()=>Promise<void>;
+  /** Whether the other side can be reached, and answer: the engine restarts a cut connection only while it can. */
+  signalling?:(up:boolean)=>Promise<void>;
   /** An offer of a new peer connection, for a call that goes on with someone else, the running one kept until the new one connects; null when it cannot. */
   newOffer?:()=>Promise<string|null>;
   /** Whether this side's microphone is on, as the call screen asked. */

@@ -219,6 +219,8 @@ const clientInfo = (ua: string) => JSON.stringify({ cv: '2026.10.0.1', ua, hr: '
 /** Trouter closes a socket that sends nothing for its 70 s heartbeat timeout and pushes no heartbeat of its own: the client sends one this often, answered by a noop. */
 const HEARTBEAT_EVERY_MS = 30_000;
 const SILENCE_MS = 100_000;
+/** How long a socket asked to prove itself may stay silent after a heartbeat. */
+const PROOF_MS = 4000;
 const REGISTER_EVERY_MS = 40 * 60_000;
 /** How long before a registration's end its renewal gives up. */
 const RENEWAL_MARGIN_MS = 60_000;
@@ -298,6 +300,8 @@ export class TeamsTrouter implements Listener {
   private handover?: ReturnType<typeof setTimeout>;
   private renewal?: ReturnType<typeof setTimeout>;
   private armed = deferred();
+  private proof: Promise<boolean> | null = null;
+  private proven: (alive: boolean) => void = () => {};
 
   private readonly epid: string;
 
@@ -453,8 +457,26 @@ export class TeamsTrouter implements Listener {
 
   reset(): void {}
 
-  async checkAlive(): Promise<boolean> {
-    return this.state === 'authenticated' && Date.now() - this.lastTraffic < SILENCE_MS;
+  /** Whether Trouter still answers, a heartbeat sent now: a silent socket is closed, to be replaced at once. The calls sockets prove themselves too. */
+  checkAlive(): Promise<boolean> {
+    for (const socket of this.callSockets) void socket.checkAlive();
+    if (this.state !== 'authenticated') return Promise.resolve(false);
+    return this.proof ??= new Promise((resolve) => {
+      const { ws } = this;
+      const timer = setTimeout(() => {
+        this.proven(false);
+        if (this.ws !== ws) return;
+        ws?.close();
+        this.cleanUp();
+      }, PROOF_MS);
+      this.proven = (alive) => {
+        clearTimeout(timer);
+        this.proof = null;
+        this.proven = () => {};
+        resolve(alive);
+      };
+      this.send(HEARTBEAT);
+    });
   }
 
   async connect(): Promise<void> {
@@ -619,6 +641,7 @@ export class TeamsTrouter implements Listener {
 
   private receive(text: string): void {
     this.lastTraffic = Date.now();
+    this.proven(true);
     const frame = parseFrame(text);
     switch (frame.kind) {
       case 'heartbeat':
@@ -693,6 +716,7 @@ export class TeamsTrouter implements Listener {
     }
     this.ws = null;
     this.state = 'closed';
+    this.proven(false);
     if (established) for (const fn of [...this.upListeners]) fn(false);
     this.armed.resolve();
     if (established && !this.closedOnPurpose && !silent) for (const fn of [...this.lossListeners]) fn();

@@ -70,6 +70,8 @@ export type CallSocket = {
   over?: (listener: (conversation: string) => void) => () => void;
   /** Tells each loss and return of the socket. */
   up?: (listener: (up: boolean) => void) => () => void;
+  /** Has the sockets prove they still work. */
+  prove?: () => void;
   /** The record of the call ringing in this room, handed over to its answer. */
   answering?: (room: string) => CallRecord | null;
   id: () => string;
@@ -135,6 +137,8 @@ export function teamsCalls(client: TeamsClient, rooms: TeamsRooms, tenant: strin
     me: { mri: me, name: s.name },
     surl,
     route: () => s.route(),
+    up: s.up,
+    prove: s.prove,
   });
   /** Carries a call with its record: what the socket and the media do until it ends, and why it was not placed. */
   const recorded = async (record: CallRecord, s: CallSocket, engine: ExternalCallEngine, carry: (surl: string) => Promise<void>, refusal: string) => {
