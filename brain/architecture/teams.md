@@ -291,6 +291,7 @@ over) carry `cp`, base64 gzip JSON whose `correlationId` is that call id
 (`frames::call_push`, `callPush`). The clients remember ended IDs even when
 the invitation has not arrived yet. For a missing or already occupied chat they use `teams-ring:<callId>`
 to look up the original invitation and never use that key as a conversation link.
+Desktop also uses the invitation key during an active Teams call, so End and answer goes through the attachment link even for a group. If no attachment is possible, only Decline is available. The [desktop controller](desktop-core.md) releases the first microphone before the second starts.
 A waiting invitation that ends with 116 generates a missed-call notice. A 115 clears it silently.
 After answering, the call's own events arrive on
 `/callAgent/<id>/...` paths (`rosterUpdate`, `conversationEnd`, `call/end`). Pushed requests (`3:` frames)
