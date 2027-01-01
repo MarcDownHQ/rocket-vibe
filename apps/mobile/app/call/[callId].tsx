@@ -352,19 +352,7 @@ function Call({
       try {
         await requestMicrophone();
         if (incoming && (!call.alive || !answering || !teamsRings.take(incoming, answering, room))) return 'over';
-        const engine: ExternalCallEngine = {
-          start: async (identity, options) => {
-            if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
-            vetShares(voice);
-          },
-          offer: () => Promise.reject(new Error('answering')),
-          answer: (sdp) => voice.remoteAnswer(sdp),
-          answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
-          roster: (members) => voice.remoteRoster(members),
-          ended: (reason) => voice.remoteEnded(reason),
-          left: () => callOver(voice),
-          ...externalVideo(voice),
-        };
+        const engine = answeringEngine(voice, call, callId, title);
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
         if (leftHere(failure)) throw failure;
@@ -632,6 +620,22 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
 }
 
 /** Until this call is over, a share is on only once the call's provider took it. */
+function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string): ExternalCallEngine {
+  return {
+    start: async (identity, options) => {
+      if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, externalMedia(options)))) throw new Error('voice_unavailable');
+      vetShares(voice);
+    },
+    offer: () => Promise.reject(new Error('answering')),
+    answer: (sdp) => voice.remoteAnswer(sdp),
+    answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
+    roster: (members) => voice.remoteRoster(members),
+    ended: (reason) => voice.remoteEnded(reason),
+    left: () => callOver(voice),
+    ...externalVideo(voice),
+  };
+}
+
 function vetShares(voice: NonNullable<typeof VoiceNative>): void {
   callShare.begin(true);
   void callOver(voice).then(() => callShare.begin(false), () => {});
