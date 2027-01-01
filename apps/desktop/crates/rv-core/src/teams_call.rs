@@ -419,6 +419,7 @@ pub async fn ring(
     test: bool,
     line: Line,
 ) -> Result<(), RestError> {
+    let endings = line.pushes.resubscribe();
     let identity = Identity::new(&line.mri, &line.name, line.route, None);
     let record = line.record;
     let sections = Sections { data_channel: None, receive_videos: 0, video_up_front: false };
@@ -441,7 +442,7 @@ pub async fn ring(
         _ => None,
     };
     let running = Running { test, other, ..Running::placed(identity, created, layout, to.len()) };
-    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, record));
+    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, endings, record));
     Ok(())
 }
 
@@ -481,6 +482,7 @@ pub async fn join(
     joining: Joining,
     line: Line,
 ) -> Result<(), RestError> {
+    let endings = line.pushes.resubscribe();
     let identity = Identity::new(&line.mri, &line.name, line.route, None);
     let (record, attempt) = (&line.record, line.attempt);
     let kind = match joining {
@@ -543,7 +545,7 @@ pub async fn join(
         voice.call_progress(Some(calling::Progress::Ringing));
     }
     let running = Running::placed(identity, created, layout, invited);
-    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, line.record.clone()));
+    tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, endings, line.record.clone()));
     Ok(())
 }
 
@@ -612,6 +614,7 @@ pub async fn pick_up(
     ring: &Answering,
     line: Line,
 ) -> Result<(), Refused> {
+    let endings = line.pushes.resubscribe();
     let record = line.record;
     match take_call(teams, voice, ring, (&line.mri, &line.name, line.route), Some(label), (&record, line.attempt)).await
     {
@@ -619,7 +622,7 @@ pub async fn pick_up(
             if debugging() {
                 eprintln!("teams call: answered");
             }
-            tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, record));
+            tokio::spawn(carry(teams.clone(), voice.clone(), running, line.pushes, endings, record));
             Ok(())
         }
         Err(refused) if matches!(refused.error.status, 404 | 412 | 487) => {
