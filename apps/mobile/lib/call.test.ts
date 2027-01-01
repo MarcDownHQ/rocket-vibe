@@ -132,3 +132,20 @@ test('only an account that carries its calls itself keeps its socket for them',(
   assert.equal(holds({answerExternal:async()=>{}}),true);
   assert.equal(holds({carryPcm:async()=>{}}),true);
 });
+
+test('a Teams handoff ends the old provider session once when Android tears down to idle', async () => {
+  type Snapshot = { state: string; room: string | null };
+  const listeners = new Set<(now: Snapshot) => void>();
+  const voice = {
+    snapshot: () => ({ state: 'connected', room: 'first' }),
+    addListener: (_: 'change', listener: (now: Snapshot) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    },
+  };
+  const left = callOver(voice, 'first');
+  for (const tell of listeners) tell({ state: 'idle', room: null });
+  assert.equal(listeners.size, 0);
+  assert.equal(await left, 'client_initiated');
+  assert.equal(await callOver(voice, 'stale'), 'client_initiated');
+});
