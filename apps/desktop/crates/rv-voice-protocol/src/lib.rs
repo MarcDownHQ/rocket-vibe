@@ -150,6 +150,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         again: bool,
     },
+    /// Whether the other side of an external call can be reached, and answer: a
+    /// cut connection is restarted only while it can.
+    Signalling {
+        up: bool,
+    },
     /// An external call goes on with someone else: a [`Event::LocalOffer`] of a
     /// new peer connection, the running one kept until the new one connects.
     NewOffer,
@@ -291,6 +296,7 @@ impl std::fmt::Debug for Command {
             Self::RemoteOffer { .. } => f.write_str("RemoteOffer"),
             Self::RemoteAnswer { .. } => f.write_str("RemoteAnswer"),
             Self::OfferRejected { again } => f.debug_struct("OfferRejected").field("again", again).finish(),
+            Self::Signalling { up } => f.debug_struct("Signalling").field("up", up).finish(),
             Self::NewOffer => f.write_str("NewOffer"),
             Self::RemoteRoster { members } => f.debug_struct("RemoteRoster").field("members", &members.len()).finish(),
             Self::RemoteVideos { videos } => f.debug_struct("RemoteVideos").field("videos", &videos.len()).finish(),
@@ -797,6 +803,7 @@ mod tests {
             ),
             (Command::OfferRejected { again: false }, json!({"type":"offer_rejected"})),
             (Command::OfferRejected { again: true }, json!({"type":"offer_rejected","again":true})),
+            (Command::Signalling { up: false }, json!({"type":"signalling","up":false})),
             (Command::NewOffer, json!({"type":"new_offer"})),
             (Command::SendData { data: vec![16, 0] }, json!({"type":"send_data","data":[16,0]})),
             (
