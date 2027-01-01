@@ -72,14 +72,14 @@ fn said<T>(step: &str, answer: &Result<T, RestError>) {
 
 /// Keeps the conversation's broker subscription, for as long as the call runs.
 async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String, record: CallRecord) {
-    let mut url = first;
-    let mut failures = 0u32;
+    let mut url = first.clone();
+    let mut delay = 1;
     loop {
         let answer = teams.service.calling_poll(&url, &chain).await;
         record.held("lease", &[outcome(&answer)]);
         match answer {
             Ok(answer) => {
-                failures = 0;
+                delay = 1;
                 if let Some(next) = calling::next_subscription(&answer) {
                     url = next;
                 }
@@ -92,13 +92,12 @@ async fn hold_subscription(teams: Arc<TeamsSync>, chain: String, first: String, 
                 }
             }
             Err(e) => {
-                failures += 1;
                 eprintln!("Teams call: broker: {}", e.message);
-                if failures > 5 {
-                    record.step("lease", &[Fact::Word("given up")]);
-                    return;
+                if matches!(e.status, 404 | 410) {
+                    url.clone_from(&first);
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(5);
             }
         }
     }

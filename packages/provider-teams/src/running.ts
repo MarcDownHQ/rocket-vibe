@@ -641,19 +641,18 @@ class RunningCall {
   private async holdLease(first: string): Promise<void> {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     let url = first;
-    let failures = 0;
+    let delay = 1000;
     while (!this.done) {
       try {
         url = nextSubscription(await this.deps.poll(url, this.chain)) ?? url;
-        failures = 0;
+        delay = 1000;
         this.record?.held('lease', outcome());
       } catch (error) {
         this.record?.held('lease', outcome(error));
-        if (++failures > 5) {
-          this.record?.step('lease', 'given up');
-          return;
-        }
-        await sleep(2000);
+        if ([404, 410].includes(statusOf(error))) url = first;
+        if (this.done) return;
+        await sleep(delay);
+        delay = Math.min(delay * 2, 5000);
       }
     }
   }
