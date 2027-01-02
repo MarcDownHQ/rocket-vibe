@@ -1,6 +1,8 @@
 //! A Teams call once Teams took it: its pushes, its media's negotiations, who is
 //! in it, and the call that takes its place when it is merged or transferred.
 
+mod hold;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -448,6 +450,8 @@ struct Live<'a> {
     early: Option<String>,
     lobby: bool,
     held_by_offer: bool,
+    hold: tokio::sync::watch::Sender<hold::Context>,
+    hold_bots: HashSet<String>,
     roster: BTreeMap<String, Person>,
     taken: calling::Roster,
     sources: BTreeMap<String, Vec<Source>>,
@@ -512,10 +516,13 @@ async fn drive(
     let endpoint = call.identity.endpoint.clone();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     let answered_at = call.answered_at.clone();
+    let control = hold::drive(voice, teams, call.identity.clone(), call.hold.subscribe());
     let (over, mut next) = tokio::select! {
+        over = Box::pin(control) => (over, None),
         result = run(&mut call, pushes) => result,
         over = interruption(voice, endings, &endpoint, &conversation, &answered_at) => (over, None),
     };
+    voice.hold_status(None, next.is_some() && voice.snapshot().local_hold);
     call.upkeep.abort_all();
     call.video_requests.abort_all();
     if let Some(broker) = broker {
@@ -614,6 +621,7 @@ async fn run(call: &mut Live<'_>, pushes: &mut broadcast::Receiver<(Instant, Val
         if voice.snapshot().ended.is_some() {
             break Over::LEFT;
         }
+        call.offer_hold();
         let asks_again = call.asks_again();
         let completes = call.group.as_ref().and_then(|group| group.wished.at());
         tokio::select! {
@@ -768,6 +776,8 @@ impl<'a> Live<'a> {
             early: None,
             lobby: false,
             held_by_offer: false,
+            hold: tokio::sync::watch::channel(hold::Context::default()).0,
+            hold_bots: HashSet::new(),
             roster: BTreeMap::new(),
             taken: calling::Roster::default(),
             sources: BTreeMap::new(),
@@ -809,6 +819,7 @@ impl<'a> Live<'a> {
     async fn start(&mut self) {
         self.voice.last_participant(false);
         self.voice.remote_hold(None);
+        self.offer_hold();
         if let Some(link) = self.link("updateEndpointMetadata") {
             let body = calling::endpoint_metadata(&self.identity.caller());
             let told = self.teams.service.calling_put(&link, &self.identity.chain, &body).await;
@@ -844,6 +855,7 @@ impl<'a> Live<'a> {
     async fn take_links(&mut self, newer: LegLinks) {
         let before = self.leg.call_leg.clone();
         self.leg.take(newer);
+        self.offer_hold();
         if self.leg.call_leg != before {
             self.register(before.is_some()).await;
         }
@@ -993,7 +1005,12 @@ impl<'a> Live<'a> {
     /// client does: the camera's capabilities before it first goes out, the sharer
     /// before a share, then every section's direction.
     async fn tell(&mut self) {
-        let now = sent(self.voice);
+        let mut now = sent(self.voice);
+        let snapshot = self.voice.snapshot();
+        if snapshot.local_hold {
+            now.camera = snapshot.camera;
+            now.screen = false;
+        }
         if now != self.told.wanted {
             self.told.wanted = now;
             self.told.retry = DescriptionRetry::default();
@@ -1058,6 +1075,8 @@ impl<'a> Live<'a> {
                 self.record.step("own share", &[Fact::Word(what)]);
                 if step.screen {
                     self.share_accepted();
+                } else {
+                    self.share_stopped();
                 }
             }
             self.told.sent = step;
@@ -1065,7 +1084,14 @@ impl<'a> Live<'a> {
         }
     }
 
+    fn share_stopped(&self) {
+        self.hold.send_modify(|current| current.stops += 1);
+    }
+
     fn share_accepted(&mut self) {
+        if self.voice.snapshot().local_hold {
+            return;
+        }
         self.own_share.accepted = Some(Instant::now());
         self.voice.share_accepted();
     }
@@ -1082,6 +1108,25 @@ impl<'a> Live<'a> {
 
     fn one_to_one(&self) -> bool {
         self.other.is_some() && self.roster.keys().filter(|id| !crate::teams::translate::bot(id)).nth(1).is_none()
+    }
+
+    fn offer_hold(&self) {
+        let eligible = self.answered
+            && !self.test
+            && !self.lobby
+            && self.one_to_one()
+            && self.voice.snapshot().call_progress != Some(calling::Progress::Voicemail)
+            && !self.other.as_ref().and_then(|other| other.mri.as_deref()).is_some_and(|id| {
+                crate::teams::translate::bot(id) || id.to_ascii_lowercase().ends_with(calling::ECHO_BOT)
+            });
+        let link = self.leg.hold.as_ref().filter(|_| eligible);
+        self.hold.send_if_modified(|current| {
+            if current.link.as_ref() == link {
+                return false;
+            }
+            current.link = link.cloned();
+            true
+        });
     }
 
     async fn remote_hold(&mut self, held: bool, by_offer: bool) {
@@ -1101,8 +1146,7 @@ impl<'a> Live<'a> {
                 |name| crate::i18n::tf("call.heldBy", &[("name", &name)]),
             )
         });
-        self.voice.remote_hold(label);
-        if held {
+        if self.voice.remote_hold(label) {
             self.voice.end_share(ShareEnd::Held).await;
         }
     }
@@ -1167,21 +1211,22 @@ impl<'a> Live<'a> {
     /// Everyone listed, and whoever's video is shown without being so.
     async fn show_members(&mut self) {
         let meeting = !self.one_to_one();
-        let listed = self.roster.iter().map(|(id, person)| RemoteMember {
-            id: id.clone(),
-            name: if person.held && meeting {
-                crate::i18n::tf("call.memberHeld", &[("name", &person.name)])
-            } else {
-                person.name.clone()
-            },
-            muted: person.muted,
-        });
+        let listed =
+            self.roster.iter().filter(|(id, _)| meeting || !self.hold_bots.contains(*id)).map(|(id, person)| {
+                RemoteMember {
+                    id: id.clone(),
+                    name: if person.held && meeting {
+                        crate::i18n::tf("call.memberHeld", &[("name", &person.name)])
+                    } else {
+                        person.name.clone()
+                    },
+                    muted: person.muted,
+                }
+            });
         let unlisted = self.shown.iter().map(|video| &video.member).find(|id| !self.roster.contains_key(*id));
-        let unlisted = unlisted.filter(|_| self.group.is_none()).map(|id| RemoteMember {
-            id: id.clone(),
-            name: self.name_of(id).unwrap_or_default(),
-            muted: false,
-        });
+        let unlisted = unlisted
+            .filter(|id| self.group.is_none() && !self.hold_bots.contains(*id))
+            .map(|id| RemoteMember { id: id.clone(), name: self.name_of(id).unwrap_or_default(), muted: false });
         let members: Vec<RemoteMember> = listed.chain(unlisted).collect();
         if members != self.members {
             self.members = members.clone();
@@ -1555,6 +1600,8 @@ impl<'a> Live<'a> {
             if self.agreed.screen && self.offered.as_ref().is_some_and(|offered| !offered.before.screen) {
                 self.record.step("own share", &[Fact::Word("accepted by Teams")]);
                 self.share_accepted();
+            } else if !self.agreed.screen && self.offered.as_ref().is_some_and(|offered| offered.before.screen) {
+                self.share_stopped();
             }
             self.offered = None;
             self.retry = Retry::default();
@@ -1643,6 +1690,7 @@ impl<'a> Live<'a> {
         if let Some(named) = members {
             let kept = |mri: &String, named: &HashSet<String>| named.contains(&mri.to_ascii_lowercase());
             self.roster.retain(|mri, _| kept(mri, &named));
+            self.hold_bots.retain(|mri| kept(mri, &named));
             self.sources.retain(|mri, _| kept(mri, &named));
         }
         let precedes = self.own_share.precedes();
@@ -1660,6 +1708,13 @@ impl<'a> Live<'a> {
                     taker = Some((change.mri.clone(), change.name.clone()));
                 }
                 self.sources.insert(change.mri.clone(), change.sources);
+                if crate::teams::translate::bot(&change.mri)
+                    && self.voice.hiding_peer_hold()
+                    && self.one_to_one()
+                    && !self.roster.contains_key(&change.mri)
+                {
+                    self.hold_bots.insert(change.mri.clone());
+                }
                 let person = self.roster.entry(change.mri.clone()).or_insert_with(|| Person {
                     name: String::new(),
                     muted: false,
@@ -1678,11 +1733,13 @@ impl<'a> Live<'a> {
             } else {
                 self.sources.remove(&change.mri);
                 self.roster.remove(&change.mri);
+                self.hold_bots.remove(&change.mri);
             }
         }
+        self.offer_hold();
         let after = company(&self.roster);
         if !self.one_to_one() || (before && !after) {
-            if self.other.is_some() && self.voice.snapshot().remote_hold.is_some() {
+            if self.other.is_some() {
                 self.remote_hold(false, false).await;
             }
         } else if let Some(held) = audio {
