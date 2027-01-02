@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- In a one-to-one Teams call, choose Hold when Teams offers it. Resume returns to the call with your microphone and camera choices preserved. Start screen sharing again manually. If Hold fails, the other person still cannot hear you until you choose Back to the call.
 - When someone puts you on hold in a one-to-one Teams call, the call shows who did it and stops your screen share. Choose Share again after you resume. In a meeting, a participant on hold is marked in the list and your share continues.
 
 - In a one-to-one call that Teams moves to a media server, the call now tells you when you're the only person left. You can stay connected and wait for someone to rejoin.

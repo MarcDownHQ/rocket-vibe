@@ -689,7 +689,11 @@ Built (desktop):
   press before using the latest Hold link. A failed sidecar acknowledgement
   ends the call. A refused Hold or Resume leaves media closed. The desktop
   controller follows the same peer, bot and replacement rules as TypeScript.
-  No app exposes a local Hold button yet.
+  GPUI, GTK and SwiftUI expose the controls (DEC-20270102-31ee8e). The three
+  views use the same status, elapsed hold time and recovery actions from
+  `Snapshot`. A failed Hold offers Back and, when possible, Try again. A
+  failed Resume offers only Try again. Camera and screen controls stay
+  hidden during local silence. Mobile still needs its controls.
 - **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
   inactive audio on every device of the remote person as a hold. Any active audio
   stream clears it. Missing directions, mute and bot updates give no evidence of a hold.
