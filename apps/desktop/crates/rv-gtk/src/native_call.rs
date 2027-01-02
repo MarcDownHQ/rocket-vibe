@@ -8,6 +8,8 @@
 //! the meeting's page; a call lost on the way shows "Reconnecting…" while the
 //! sidecar joins again, and one that ends stays on screen with the reason.
 
+mod transfer;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
@@ -16,7 +18,7 @@ use adw::prelude::*;
 use gtk::glib;
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
-use rv_core::voice::{ConnectionState, HoldAction, NativeCall, Snapshot, VideoSource, VoiceController};
+use rv_core::voice::{ConnectionState, HoldAction, NativeCall, Snapshot, TransferAction, VideoSource, VoiceController};
 use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
@@ -185,8 +187,14 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     let v = voice.clone();
     sound.connect_clicked(move |_| v.toggle_screen_sound());
     column.append(&sound);
-    column.append(&stage);
-    column.append(&cards);
+    let media = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    media.append(&stage);
+    media.append(&cards);
+    column.append(&media);
+    let picker = gtk::Box::builder().orientation(gtk::Orientation::Vertical).visible(false).build();
+    column.append(&picker);
+    let mut choosing = None;
+    let transfer_call = teams.clone();
     let hold_row = gtk::Box::builder().halign(gtk::Align::Center).spacing(8).visible(false).build();
     let hold_buttons = [HoldAction::Hold, HoldAction::Resume, HoldAction::Back].map(|action| {
         let button = gtk::Button::builder().css_classes(["pill"]).build();
@@ -195,6 +203,14 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         hold_row.append(&button);
         (action, button)
     });
+    let transfer = gtk::Button::builder().css_classes(["pill"]).build();
+    let v = voice.clone();
+    transfer.connect_clicked(move |_| v.transfer_action(TransferAction::Choose));
+    hold_row.append(&transfer);
+    let cancel_transfer = gtk::Button::builder().label(t("voice.cancel")).css_classes(["pill"]).build();
+    let v = voice.clone();
+    cancel_transfer.connect_clicked(move |_| v.transfer_action(TransferAction::Cancel));
+    hold_row.append(&cancel_transfer);
     column.append(&hold_row);
     column.append(&bar.row);
     let cancel = gtk::Button::builder()
@@ -301,7 +317,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         glib::Propagation::Proceed
     });
 
-    if let Some(retry) = teams.as_ref().and_then(WindowCall::retry) {
+    let retry_button = teams.as_ref().and_then(WindowCall::retry).map(|retry| {
         let button =
             gtk::Button::builder().label(t(retry.retry_label())).css_classes(["pill", "suggested-action"]).build();
         let (w, v, s) = (window.downgrade(), voice.clone(), state.clone());
@@ -316,7 +332,8 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
             show(window, Call::Teams(retry), &label, Names::none(), Rc::new(|| {}));
         });
         actions.append(&button);
-    }
+        button
+    });
     let browser = gtk::Button::builder().label(t("call.open_teams")).css_classes(["pill"]).visible(false).build();
     if let Some(call) = teams.clone() {
         browser.connect_clicked(move |button| {
@@ -384,7 +401,16 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                         window.close();
                     } else {
                         // Ended on the way: the reason stays on screen until closed.
-                        status_ref.set_label(&tf("call.ended", &[("reason", &end_reason(ended))]));
+                        picker.set_visible(false);
+                        if let Some(label) = snapshot.transfer_label() {
+                            status_ref.set_label(&label);
+                            if let Some(button) = &retry_button {
+                                button.set_visible(false);
+                            }
+                            browser.set_visible(false);
+                        } else {
+                            status_ref.set_label(&tf("call.ended", &[("reason", &end_reason(ended))]));
+                        }
                         status_ref.remove_css_class("connected");
                         if is_teams {
                             cards_ref.set_visible(false);
@@ -425,7 +451,23 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                 }
                 button.set_visible(label.is_some());
             }
-            hold_row.set_visible(actionable);
+            if choosing.as_deref() != snapshot.transfer_peer() {
+                choosing = snapshot.transfer_peer().map(str::to_owned);
+                if let Some(child) = picker.first_child() {
+                    picker.remove(&child);
+                }
+                if let (Some(peer), Some(call)) = (&choosing, &transfer_call) {
+                    picker.append(&transfer::picker(call.clone(), v.clone(), peer.clone()));
+                }
+                picker.set_visible(choosing.is_some());
+                media.set_visible(choosing.is_none());
+            }
+            if let Some(label) = snapshot.transfer_button() {
+                transfer.set_label(label);
+            }
+            transfer.set_visible(snapshot.transfer_button().is_some());
+            cancel_transfer.set_visible(snapshot.can_cancel_transfer());
+            hold_row.set_visible(actionable || snapshot.transfer_button().is_some() || snapshot.can_cancel_transfer());
             share.sync(ShareStrip::of(&snapshot));
             if let Some(label) = snapshot.screen_sound_action().filter(|_| is_teams) {
                 sound.set_label(label);

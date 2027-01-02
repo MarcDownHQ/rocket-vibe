@@ -125,6 +125,60 @@ private final class PresentationWindow: NSObject, NSWindowDelegate {
     }
 }
 
+private struct TransferPicker: View {
+    let call: JitsiCallSession
+    let peer: String
+    @State private var query = ""
+    @State private var found: [CallTransferTarget] = []
+    @State private var message: String?
+    @State private var selected: CallTransferTarget?
+    @State private var sent = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let selected {
+                Text(selected.confirmation).multilineTextAlignment(.center)
+                HStack {
+                    Button(L("call.transfer_change")) { self.selected = nil }
+                    Button(L("call.transfer")) {
+                        sent = true
+                        call.confirmTransfer(peer: peer, target: selected)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .disabled(sent)
+            } else {
+                TextField(L("call.transfer_search"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: query) { _, _ in found = []; message = nil }
+                if let message { Text(message).foregroundStyle(Vibe.muted) }
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(found, id: \.id) { target in
+                            Button { selected = target } label: {
+                                Text(target.label).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 480, maxHeight: .infinity)
+        .task(id: query) {
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty else { return }
+            message = L("social.searching")
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let results = await call.transferTargets(peer: peer, query: term)
+            guard !Task.isCancelled else { return }
+            found = results ?? []
+            message = found.isEmpty ? L(results == nil ? "spotlight.failed" : "spotlight.none") : nil
+        }
+    }
+}
+
 private struct NativeCallView: View {
     let handle: CallHandle
     private var call: JitsiCallSession { handle.call }
@@ -192,7 +246,7 @@ private struct NativeCallView: View {
             }
             if state?.ended == true {
                 Spacer()
-                if call.isTeams() {
+                if call.isTeams(), state?.transferLabel == nil {
                     teamsActions
                 } else {
                     Button(L("call.close"), action: close).buttonStyle(.borderedProminent)
@@ -201,7 +255,9 @@ private struct NativeCallView: View {
             } else {
                 let members = state?.members ?? []
                 // Someone else's screen before this side's own, which it sees anyway.
-                if let expanded, let member = members.first(where: { $0.id == expanded.id }) {
+                if let peer = state?.transferPeer {
+                    TransferPicker(call: call, peer: peer).id(peer)
+                } else if let expanded, let member = members.first(where: { $0.id == expanded.id }) {
                     VoiceVideo(call: call, member: member, screen: expanded.screen,
                                zoomable: expanded.screen && call.isTeams())
                         .background(.black)
@@ -371,11 +427,14 @@ private struct NativeCallView: View {
 
     @ViewBuilder
     private var holdControls: some View {
-        if let state, state.holdButton != nil || state.resumeButton != nil || state.backButton != nil {
+        if let state, state.holdButton != nil || state.resumeButton != nil || state.backButton != nil
+            || state.transferButton != nil || state.canCancelTransfer {
             HStack(spacing: 8) {
                 if let label = state.holdButton { Button(label) { call.holdCall() } }
                 if let label = state.resumeButton { Button(label) { call.resumeCall() } }
                 if let label = state.backButton { Button(label) { call.backToCall() } }
+                if let label = state.transferButton { Button(label) { call.chooseTransfer() } }
+                if state.canCancelTransfer { Button(L("voice.cancel")) { call.cancelTransfer() } }
             }
             .buttonStyle(.bordered)
         }
@@ -433,6 +492,7 @@ private struct NativeCallView: View {
     }
 
     private var status: String {
+        if let transfer = state?.transferLabel { return transfer }
         if let reason = state?.endedReason { return L("call.ended", ["reason": reason]) }
         if let hold = state?.holdLabel { return hold }
         if state?.reconnecting == true { return L("voice_session.reconnecting") }

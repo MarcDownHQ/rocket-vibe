@@ -9,6 +9,7 @@ section here.
 
 ### Added
 
+- Transfer a one-to-one Teams call to a colleague when Teams offers it. Search while the call is on hold, then confirm both names. If you cancel or the transfer fails, choose Resume to return to the call.
 - In a one-to-one Teams call, choose Hold when Teams offers it. Resume returns to the call with your microphone and camera choices preserved. Start screen sharing again manually. If Hold fails, the other person still cannot hear you until you choose Back to the call.
 - When someone puts you on hold in a one-to-one Teams call, the call shows who did it and stops your screen share. Choose Share again after you resume. In a meeting, a participant on hold is marked in the list and your share continues.
 

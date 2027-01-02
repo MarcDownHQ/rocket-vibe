@@ -4,6 +4,8 @@
 //! to the meeting's page; a call lost on the way shows "Reconnecting…" while
 //! the sidecar joins again, and one that ends stays on screen with the reason.
 
+mod transfer;
+
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -18,7 +20,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
-use rv_core::voice::{ConnectionState, HoldAction, NativeCall, ScreenQuality, Snapshot, VoiceController};
+use rv_core::voice::{
+    ConnectionState, HoldAction, NativeCall, ScreenQuality, Snapshot, TransferAction, VoiceController,
+};
 use rv_core::whatsapp_session::{WaSession, WaTarget};
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::on_tokio;
@@ -180,6 +184,7 @@ struct CallView {
     /// Why it ended.
     ended: Option<String>,
     teams: Option<WindowCall>,
+    transfer: Option<Entity<transfer::Picker>>,
     fallback: Option<Then>,
     on_closed: Option<Then>,
     /// Played while the other side rings, until this instant at most.
@@ -242,6 +247,7 @@ impl CallView {
             closed: false,
             ended: None,
             teams,
+            transfer: None,
             fallback: Some(fallback),
             on_closed: closed,
             ringback: (outgoing && wait_for_peer).then(|| sounds::looped(Sound::Ringback)).flatten(),
@@ -311,6 +317,11 @@ impl CallView {
             self.chat = self.teams.as_ref().and_then(WindowCall::chat);
         }
         let snapshot = self.voice.snapshot();
+        if snapshot.transfer_peer() != self.snapshot.transfer_peer() {
+            self.transfer = snapshot.transfer_peer().zip(self.teams.clone()).map(|(peer, call)| {
+                cx.new(|cx| transfer::Picker::new(call, self.voice.clone(), peer.to_owned(), window, cx))
+            });
+        }
         if self.share_window.restore(&snapshot) {
             window.activate_window();
         }
@@ -330,7 +341,10 @@ impl CallView {
             if ended.use_meeting_page(self.teams.is_some(), self.connected_at.is_some()) {
                 self.fall_back(window, cx);
             } else {
-                self.ended = Some(tf("call.ended", &[("reason", &end_reason(ended))]));
+                self.ended = Some(
+                    snapshot.transfer_label().unwrap_or_else(|| tf("call.ended", &[("reason", &end_reason(ended))])),
+                );
+                self.snapshot = snapshot;
                 ui::close_popup(window, cx);
                 if let Some(picker) = self.picker.take() {
                     window.close_dialog_by_id(picker, cx);
@@ -430,7 +444,7 @@ impl Render for CallView {
         let mut shown = vec![Control::Microphone, Control::Menu, Control::Deafen];
         shown.extend(camera.then_some(Control::Camera));
         shown.extend(screen.then_some(Control::Screen));
-        let hold_buttons: Vec<_> = [HoldAction::Hold, HoldAction::Resume, HoldAction::Back]
+        let mut hold_buttons: Vec<_> = [HoldAction::Hold, HoldAction::Resume, HoldAction::Back]
             .into_iter()
             .enumerate()
             .filter_map(|(index, action)| {
@@ -445,6 +459,26 @@ impl Render for CallView {
                 )
             })
             .collect();
+        if let Some(label) = self.snapshot.transfer_button() {
+            let voice = self.voice.clone();
+            hold_buttons.push(
+                Button::new("choose-transfer")
+                    .h(px(36.))
+                    .px(px(14.))
+                    .label(label)
+                    .on_click(move |_, _, _| voice.transfer_action(TransferAction::Choose)),
+            );
+        }
+        if self.snapshot.can_cancel_transfer() {
+            let voice = self.voice.clone();
+            hold_buttons.push(
+                Button::new("cancel-transfer")
+                    .h(px(36.))
+                    .px(px(14.))
+                    .label(t("voice.cancel"))
+                    .on_click(move |_, _, _| voice.transfer_action(TransferAction::Cancel)),
+            );
+        }
         let cancelling = self.teams.is_some() && self.connected_at.is_none();
         if !cancelling {
             shown.push(Control::Leave);
@@ -492,6 +526,7 @@ impl Render for CallView {
             .text_color(rgb(if connected { style::ONLINE } else { style::AWAY }))
             .child(readable(status));
         let finished_teams = self.teams.is_some() && self.ended.is_some();
+        let retry = self.teams.as_ref().filter(|_| self.snapshot.call_transfer.is_none());
         let column = div()
             .flex_1()
             .min_w_0()
@@ -535,7 +570,7 @@ impl Render for CallView {
                         .flex_wrap()
                         .gap(px(8.))
                         .justify_center()
-                        .when_some(self.teams.as_ref().and_then(WindowCall::retry), |row, call| {
+                        .when_some(retry.and_then(WindowCall::retry), |row, call| {
                             row.child(
                                 Button::new("retry-teams")
                                     .h(px(36.))
@@ -545,7 +580,7 @@ impl Render for CallView {
                                     .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
                             )
                         })
-                        .when_some(self.teams.clone().filter(|call| call.chat().is_some()), |row, call| {
+                        .when_some(retry.cloned().filter(|call| call.chat().is_some()), |row, call| {
                             row.child(
                                 Button::new("open-teams").h(px(36.)).px(px(12.)).label(t("call.open_teams")).on_click(
                                     cx.listener(move |_, _, window, cx| {
@@ -566,6 +601,7 @@ impl Render for CallView {
                                 .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                         ),
                 ),
+                (None, _) if self.transfer.is_some() => column.children(self.transfer.clone()),
                 (None, Some((identity, waiting))) => column
                     .child(call_parts::stage(&self.voice, &identity, None, waiting, true, window, cx))
                     .child(self.tiles().flex_none().h(px(140.))),
