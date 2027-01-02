@@ -18,6 +18,8 @@ room the frames are end-to-end encrypted under a key from the room's MLS group.
 
 ## Expanding a video
 
+The desktop share picker uses the source on the visible tab. [Teams calls](calls.md#teams) also offer to minimize the call window when sharing a display.
+
 In a Teams call a red border marks the local live screen preview. [Zoom and pan](calls.md#teams) work in the expanded view and in a separate desktop window for an incoming share. Cameras and Vibez rooms keep the usual fit.
 
 A camera in the grid or beside a shared screen can fill the display just like the shared screen. Use the expand button or double click, or tap on mobile. Restore with Escape or the restore button on desktop and web, or tap again or go back on mobile. Stopping that camera returns to the room view. This leaves microphone, camera and screen publishing unchanged. See [the decision](../decisions/DEC-20261220-c29a10-call-video-fullscreen.md).
