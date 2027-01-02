@@ -432,6 +432,45 @@ impl Snapshot {
             && self.ended.is_none()
     }
 
+    pub fn hold_button(&self, action: HoldAction) -> Option<&'static str> {
+        let hold = self.call_hold?;
+        if self.ended.is_some() {
+            return None;
+        }
+        let key = match (hold.phase, action) {
+            (HoldPhase::Live, HoldAction::Hold) if hold.can_hold && self.state == ConnectionState::Connected => {
+                "call.hold"
+            }
+            (HoldPhase::Holding | HoldPhase::Held, HoldAction::Resume) => "call.resume",
+            (HoldPhase::ResumeFailed, HoldAction::Resume) => "call.hold_retry",
+            (HoldPhase::HoldFailed, HoldAction::Hold) if hold.can_hold => "call.hold_retry",
+            (HoldPhase::HoldFailed | HoldPhase::Replaced, HoldAction::Back) => "call.hold_back",
+            _ => return None,
+        };
+        Some(crate::i18n::t(key))
+    }
+
+    pub fn hold_label(&self) -> Option<String> {
+        use crate::i18n::{t, tf};
+        let hold = self.call_hold.filter(|_| self.ended.is_none())?;
+        Some(match hold.phase {
+            HoldPhase::Live => return None,
+            HoldPhase::Holding => t("call.holding").to_owned(),
+            HoldPhase::Held => {
+                let seconds = hold.since.map_or(0, |at| at.elapsed().as_secs());
+                let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+                tf("call.on_hold", &[("time", &time)])
+            }
+            HoldPhase::Resuming => t("call.resuming").to_owned(),
+            HoldPhase::HoldFailed => match self.room.as_deref().filter(|name| !name.trim().is_empty()) {
+                Some(name) => tf("call.hold_failed", &[("name", name)]),
+                None => t("call.hold_failed_unknown").to_owned(),
+            },
+            HoldPhase::ResumeFailed => t("call.resume_failed").to_owned(),
+            HoldPhase::Replaced => t("call.hold_replaced").to_owned(),
+        })
+    }
+
     pub fn call_controls(&self) -> (bool, bool) {
         if self.local_hold {
             return (false, false);
@@ -880,15 +919,7 @@ impl VoiceController {
     }
 
     pub fn hold_action(&self, action: HoldAction) {
-        let Some(status) = self.snapshot().call_hold else { return };
-        let allowed = match action {
-            HoldAction::Hold => status.can_hold,
-            HoldAction::Resume => {
-                matches!(status.phase, HoldPhase::Holding | HoldPhase::Held | HoldPhase::ResumeFailed)
-            }
-            HoldAction::Back => matches!(status.phase, HoldPhase::HoldFailed | HoldPhase::Replaced),
-        };
-        if allowed {
+        if self.snapshot().hold_button(action).is_some() {
             let _ = self.inner.hold_actions.send(action);
         }
     }

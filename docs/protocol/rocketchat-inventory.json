@@ -1843,7 +1843,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2526,
+      "line": 2553,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },

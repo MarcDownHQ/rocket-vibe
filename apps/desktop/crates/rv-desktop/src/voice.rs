@@ -361,6 +361,9 @@ impl ShareStrip {
 
 /// A call's state in words: its length once someone else is there.
 pub fn call_status(snapshot: &Snapshot, connected_at: Option<Instant>) -> String {
+    if let Some(label) = snapshot.hold_label() {
+        return label;
+    }
     if snapshot.state != ConnectionState::Reconnecting
         && let Some(label) = snapshot.progress_label()
     {
