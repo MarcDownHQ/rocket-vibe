@@ -226,14 +226,19 @@ pub(crate) fn waiting_for(picture: &gtk::Picture, said: Option<&str>) -> gtk::La
     label
 }
 
-fn fullscreen_video(
+fn video_window(
     root: Option<gtk::Window>,
     voice: &VoiceController,
     identity: Rc<RefCell<String>>,
     source: VideoSource,
+    windowed: bool,
 ) -> gtk::Window {
-    let window = gtk::Window::builder().decorated(false).css_classes(["voice-fullscreen"]).build();
-    if let Some(root) = &root {
+    let window = gtk::Window::builder().decorated(windowed).css_classes(["voice-fullscreen"]).build();
+    if windowed {
+        window.set_title(Some(t("call.shared_screen")));
+        window.set_default_size(920, 600);
+        window.set_application(root.as_ref().and_then(|r| r.application()).as_ref());
+    } else if let Some(root) = &root {
         window.set_transient_for(Some(root));
         window.set_destroy_with_parent(true);
     }
@@ -258,7 +263,9 @@ fn fullscreen_video(
         window,
         move |_| window.close()
     ));
-    overlay.add_overlay(&exit);
+    if !windowed {
+        overlay.add_overlay(&exit);
+    }
     let twice = gtk::GestureClick::new();
     twice.connect_pressed(glib::clone!(
         #[weak]
@@ -288,11 +295,42 @@ fn fullscreen_video(
     window.set_child(Some(&overlay));
     crate::style::watch_window(&window);
     window.present();
-    match monitor {
-        Some(monitor) => window.fullscreen_on_monitor(&monitor),
-        None => window.fullscreen(),
+    if !windowed {
+        match monitor {
+            Some(monitor) => window.fullscreen_on_monitor(&monitor),
+            None => window.fullscreen(),
+        }
     }
     window
+}
+
+fn bind_viewer(button: &gtk::Button, voice: &VoiceController, identity: &str, source: VideoSource, windowed: bool) {
+    let shown = glib::WeakRef::<gtk::Window>::new();
+    let (voice, identity) = (voice.clone(), identity.to_owned());
+    button.connect_clicked(move |button| {
+        let Some(root) = button.root().and_downcast::<gtk::Window>() else { return };
+        if windowed && let Some(viewer) = shown.upgrade() {
+            viewer.present();
+            return;
+        }
+        let window = video_window(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source, windowed);
+        shown.set(Some(&window));
+        let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
+        glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+            let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let snapshot = voice.snapshot();
+            let present = if windowed {
+                voice::shared_screen_present(&snapshot, &identity)
+            } else {
+                track_present(&snapshot, &identity, source)
+            };
+            if !present {
+                window.close();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    });
 }
 
 pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identity: &str, source: VideoSource) {
@@ -303,20 +341,19 @@ pub(crate) fn expand_video(tile: &gtk::Overlay, voice: &VoiceController, identit
         .valign(gtk::Align::Start)
         .css_classes(["osd", "circular", "voice-stage-full"])
         .build();
-    let (voice, identity) = (voice.clone(), identity.to_owned());
-    full.connect_clicked(move |button| {
-        let Some(root) = button.root().and_downcast::<gtk::Window>() else { return };
-        let window = fullscreen_video(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source);
-        let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
-        glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
-            let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
-            if !track_present(&voice.snapshot(), &identity, source) {
-                window.close();
-                return glib::ControlFlow::Break;
-            }
-            glib::ControlFlow::Continue
-        });
-    });
+    bind_viewer(&full, voice, identity, source, false);
+    if source == VideoSource::Screen && voice.is_external_call() && identity != rv_core::voice::LOCAL_PREVIEW {
+        let separate = gtk::Button::builder()
+            .icon_name("window-new-symbolic")
+            .tooltip_text(t("call.share_window"))
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Start)
+            .margin_end(44)
+            .css_classes(["osd", "circular", "voice-stage-full"])
+            .build();
+        bind_viewer(&separate, voice, identity, source, true);
+        tile.add_overlay(&separate);
+    }
     tile.add_overlay(&full);
     let twice = gtk::GestureClick::new();
     twice.connect_pressed(move |_, presses, _, _| {
@@ -1580,11 +1617,12 @@ impl ChatPage {
         if self.voice.stage_uid.borrow().is_empty() || self.voice.fullscreen.borrow().is_some() {
             return;
         }
-        let window = fullscreen_video(
+        let window = video_window(
             self.split.root().and_downcast::<gtk::Window>(),
             session.voice(),
             self.voice.stage_uid.clone(),
             VideoSource::Screen,
+            false,
         );
         let weak = Rc::downgrade(self);
         window.connect_close_request(move |_| {

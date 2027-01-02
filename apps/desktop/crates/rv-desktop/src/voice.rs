@@ -101,6 +101,11 @@ pub fn video_identity(o: &Occupant) -> String {
     if o.local { LOCAL_PREVIEW.to_owned() } else { o.uid.clone() }
 }
 
+pub fn shared_screen_present(snapshot: &Snapshot, identity: &str) -> bool {
+    snapshot.ended.is_none()
+        && snapshot.participants.iter().find(|p| p.screen && !p.local).is_some_and(|p| p.identity == identity)
+}
+
 /// Whether someone's camera or screen is still there to be shown.
 pub fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -> bool {
     snapshot.ended.is_none()
@@ -589,6 +594,25 @@ mod tests {
         let now = rings.look(&[ring("me", "peer", RingState::Declined)], "me", &alone);
         assert!(now.missed && now.unanswered);
         assert_eq!(now.tone(&alone, false, false), None);
+    }
+
+    #[test]
+    fn separate_window_tracks_only_the_original_remote_presentation() {
+        let mut call = connected(&[("me", true), ("other", false), ("peer", false)]);
+        call.participants[0].screen = true;
+        call.participants[2].camera = true;
+        assert!(!shared_screen_present(&call, "me"));
+        assert!(!shared_screen_present(&call, LOCAL_PREVIEW));
+        assert!(!shared_screen_present(&call, "peer"));
+        call.participants[2].screen = true;
+        assert!(shared_screen_present(&call, "peer"));
+        call.participants[1].screen = true;
+        assert!(!shared_screen_present(&call, "peer"));
+        assert!(shared_screen_present(&call, "other"));
+        call.participants[1].screen = false;
+        assert!(!shared_screen_present(&call, "other"));
+        call.ended = Some(Ended::Left);
+        assert!(!shared_screen_present(&call, "peer"));
     }
 
     #[test]

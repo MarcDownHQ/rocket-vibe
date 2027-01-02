@@ -446,6 +446,9 @@ pub fn stage(
                 .child(readable(label))
         }))
         .child(expand("stage-full".into(), open))
+        .when(voice.is_external_call() && identity != rv_core::voice::LOCAL_PREVIEW, |stage| {
+            stage.child(call_full::window_button(voice, identity, window, cx))
+        })
         .on_click(move |event, window, cx| {
             if event.click_count() == 2 {
                 twice(window, cx);
