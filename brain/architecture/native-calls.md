@@ -697,8 +697,15 @@ Built (desktop):
   both links. It checks the peer again before sending and uses the current
   address. A separate push receiver preserves the order of acceptance and
   hang-up even during a stalled media negotiation. Only success or an
-  unknown result retains the target name after teardown. The desktop
-  views still need transfer controls.
+  unknown result retains the target name after teardown.
+- **Desktop transfer controls** (DEC-20270102-ab5c24). GPUI, GTK and SwiftUI
+  replace the call tiles with a picker once Hold succeeds. The call account
+  searches Teams for people. The picker shares the protocol's work account
+  filter, drops duplicate IDs and shows the sign-in name when available.
+  The confirmation names both sides and warns about voicemail. The voice
+  controller checks the held peer again at confirmation. Cancel leaves
+  the call held. A failed transfer allows retry or Resume. Success and an
+  uncertain outcome replace the usual call retry actions with Close.
 - **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
   `localHold` to receive status and connect call actions. The media stop starts
   immediately. A share stop can take up to two seconds to be acknowledged.
