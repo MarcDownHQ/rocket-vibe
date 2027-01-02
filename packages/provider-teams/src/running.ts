@@ -39,8 +39,8 @@ const PATIENCE_MS = 90_000;
 const AGAIN_MS = [2000, 4000, 8000, 10_000];
 /** Whose a video is when the call knows nobody by an id. */
 const SOMEONE = 'other';
-/** How often what this side sends is told again while Teams moves the call. */
-const TELLINGS = 5;
+const DESCRIPTION_CONFLICTS = 5;
+const DESCRIPTION_WINDOW_MS = 30_000;
 /** How long a share may wait for the address it is announced at. */
 const ANNOUNCING_MS = 5000;
 /** How long the roster may take to show a share Teams accepted: what it tells of someone else's until then may be older than this side's. */
@@ -70,6 +70,21 @@ export type CallDeps = {
   record?: CallRecord;
 };
 type Step = Parameters<CallRecord['step']>[0];
+
+class DescriptionRetry {
+  again = 0;
+  until = Infinity;
+  conflicts = 0;
+  stopped = false;
+
+  refused(status: number, started: number, now: number): void {
+    if (status === 406) this.until = Math.min(this.until, started + DESCRIPTION_WINDOW_MS);
+    else if (status === 491) this.conflicts += 1;
+    else this.stopped = true;
+    this.stopped ||= this.conflicts >= DESCRIPTION_CONFLICTS || now >= this.until;
+    this.again = now + CHECK_MS;
+  }
+}
 
 const newCaller = (deps: CallDeps, participant: string | null = null): Caller =>
   ({ ...deps.me, endpoint: deps.id(), participant: participant ?? deps.id(), surl: deps.surl, random: deps.id() });
@@ -509,7 +524,7 @@ class RunningCall {
   private shown: Video[] = [];
   private members = '[]';
   private sentNow = NOT_SENDING;
-  private readonly told = { sent: NOT_SENDING, wanted: NOT_SENDING, refusals: 0, again: 0, request: 1, cameraDescribed: false, shares: 0 };
+  private readonly told = { sent: NOT_SENDING, wanted: NOT_SENDING, retry: new DescriptionRetry(), request: 1, cameraDescribed: false, shares: 0 };
   private readonly microphone = new Microphone();
   private waiting: [string, Renewal] | null = null;
   /** Whether another call is being placed on the engine: its offer is not this one's. */
@@ -982,18 +997,25 @@ class RunningCall {
     await this.engine.screenWanted?.(wish);
   }
 
+  private async descriptionFailed(): Promise<void> {
+    this.told.retry.stopped = true;
+    if (this.told.wanted.screen && !this.told.sent.screen) await this.endShare({ why: 'refused' });
+  }
+
   /** Tells Teams each change of what this side sends in a group call, as its web client does: the camera's capabilities before it first goes out, the sharer before a share, then every section's direction. */
   private async tell(): Promise<void> {
     if (this.done) return;
     const { told } = this;
     const now = this.sentNow;
-    if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, refusals: 0, again: 0 });
+    if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, retry: new DescriptionRetry() });
     if (!now.screen) {
       this.ownShare.accepted = null;
       this.announced();
       this.group?.wished.over();
     }
-    if (!this.answered || !this.layout.group || told.again > Date.now() || told.refusals >= TELLINGS) return;
+    if (!this.answered || !this.layout.group || told.retry.stopped) return;
+    if (Date.now() >= told.retry.until) return this.descriptionFailed();
+    if (told.retry.again > Date.now()) return;
     const descriptions = this.leg.mediaDescriptions;
     if (descriptions === null) {
       if (now.screen && !told.sent.screen) this.announcing ??= setTimeout(() => this.step(() => this.giveUpAnnouncing()), ANNOUNCING_MS);
@@ -1013,19 +1035,21 @@ class RunningCall {
         await this.post('screen sharer', sharer, screenSharerBody(this.caller, told.shares, this.deps.id()));
       }
       told.request += 1;
+      const started = Date.now();
+      if (this.done) return;
+      if (started >= told.retry.until) return this.descriptionFailed();
       try {
         const body = updateMediaDescriptionsBody(this.caller, mediaDescriptions(this.layout, step), label === 'screen', told.request);
         await noted(this.deps, 'media descriptions', this.send(descriptions, body));
       } catch (error) {
         if (this.done) return;
-        told.refusals = [406, 491].includes(statusOf(error)) ? told.refusals + 1 : TELLINGS;
-        told.again = Date.now() + CHECK_MS;
-        if (told.refusals >= TELLINGS && starting) await this.endShare({ why: 'refused' });
+        told.retry.refused(statusOf(error), started, Date.now());
+        if (told.retry.stopped) await this.descriptionFailed();
         return;
       }
       if (starting) this.shareAccepted();
       told.sent = step;
-      told.refusals = 0;
+      told.retry = new DescriptionRetry();
     }
   }
 
@@ -1100,6 +1124,7 @@ class RunningCall {
     this.layout = layout;
     this.group = null;
     this.told.sent = NOT_SENDING;
+    this.told.retry = new DescriptionRetry();
   }
 
   /** Takes this side's last offer back; with `again` it goes out anew, the other negotiation given the time to end. */
