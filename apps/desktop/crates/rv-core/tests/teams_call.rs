@@ -1316,9 +1316,15 @@ async fn local_hold_refusals_keep_media_closed_until_back_or_a_successful_resume
     .await;
     call.shares("screen:waiting").await;
     call.hold(&placed).await;
-    assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
+    let refused = call.phase(HoldPhase::HoldFailed).await;
+    assert!(refused.local_hold);
+    assert_eq!(refused.share_notice().as_deref(), Some(rv_core::i18n::t("call.hold_share_stopped")));
     call.voice.hold_action(HoldAction::Back);
-    assert!(!call.phase(HoldPhase::Live).await.local_hold);
+    let live = call.phase(HoldPhase::Live).await;
+    assert!(!live.local_hold);
+    assert_eq!(live.share_notice(), refused.share_notice());
+    call.voice.dismiss_share_notice();
+    assert!(call.voice.snapshot().share_notice().is_none());
     call.voice.screens().await.unwrap();
     call.voice.hold_action(HoldAction::Hold);
     assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
