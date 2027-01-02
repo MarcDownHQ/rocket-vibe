@@ -166,6 +166,7 @@
     "apps/desktop/crates/rv-core/src/teams/threads.rs",
     "apps/desktop/crates/rv-core/src/teams_call.rs",
     "apps/desktop/crates/rv-core/src/teams_call/awake.rs",
+    "apps/desktop/crates/rv-core/src/teams_call/picker.rs",
     "apps/desktop/crates/rv-core/src/teams_call/running.rs",
     "apps/desktop/crates/rv-core/src/teams_call/running/hold.rs",
     "apps/desktop/crates/rv-core/src/teams_call/running/transfer.rs",
@@ -1848,7 +1849,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2558,
+      "line": 2579,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },

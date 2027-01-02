@@ -472,6 +472,37 @@ impl Snapshot {
             && self.ended.is_none()
     }
 
+    pub fn transfer_peer(&self) -> Option<&str> {
+        let transfer = self.call_transfer.as_ref()?;
+        (self.ended.is_none() && transfer.phase == TransferPhase::Choosing).then_some(&transfer.peer)
+    }
+
+    pub fn transfer_button(&self) -> Option<&'static str> {
+        let key = match self.call_transfer.as_ref()?.phase {
+            TransferPhase::Available => "call.transfer",
+            TransferPhase::Failed => "call.hold_retry",
+            _ => return None,
+        };
+        Some(crate::i18n::t(key))
+    }
+
+    pub fn can_cancel_transfer(&self) -> bool {
+        matches!(self.call_transfer.as_ref().map(|t| t.phase), Some(TransferPhase::Preparing | TransferPhase::Choosing))
+    }
+
+    pub fn transfer_label(&self) -> Option<String> {
+        let transfer = self.call_transfer.as_ref()?;
+        let key = match transfer.phase {
+            TransferPhase::Waiting => "call.transferring",
+            TransferPhase::Calling => "call.transfer_calling",
+            TransferPhase::Failed => "call.transfer_failed",
+            TransferPhase::Transferred => "call.transferred",
+            TransferPhase::Unknown => "call.transfer_unknown",
+            _ => return None,
+        };
+        Some(crate::i18n::tf(key, &[("name", transfer.target_name.as_deref().unwrap_or_default())]))
+    }
+
     pub fn hold_button(&self, action: HoldAction) -> Option<&'static str> {
         let hold = self.call_hold?;
         if self.ended.is_some() || self.call_transfer.as_ref().is_some_and(|t| t.pending() || t.finished()) {
@@ -960,6 +991,12 @@ impl VoiceController {
     }
     pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
         self.inner.update(|s| s.snapshot.call_progress = progress);
+    }
+
+    pub fn confirm_transfer(&self, peer: &str, target: String, name: String) {
+        if self.snapshot().transfer_peer() == Some(peer) {
+            let _ = self.inner.transfer_actions.send((peer.to_owned(), TransferAction::Send { target, name }));
+        }
     }
 
     pub fn transfer_action(&self, action: TransferAction) {

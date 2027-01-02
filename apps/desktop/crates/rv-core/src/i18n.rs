@@ -2362,6 +2362,27 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.ringing", "Sonnerie…", "Ringing…"),
     ("call.forwarded", "Appel transféré", "Call forwarded"),
     ("call.voicemail", "Messagerie vocale", "Voicemail"),
+    ("call.transfer", "Transférer", "Transfer"),
+    ("call.transfer_search", "Rechercher un collègue", "Search for a colleague"),
+    ("call.transfer_change", "Changer de destinataire", "Choose someone else"),
+    (
+        "call.transfer_confirm",
+        "Transférer {peer} à {target} ? Sans réponse, l’appel peut aboutir à la messagerie vocale.",
+        "Transfer {peer} to {target}? If unanswered, the call may go to voicemail.",
+    ),
+    ("call.transferring", "Transfert à {name}…", "Transferring to {name}…"),
+    ("call.transfer_calling", "Appel de {name} en cours…", "{name} is being called"),
+    (
+        "call.transfer_failed",
+        "Impossible de joindre {name}. L’appel reste en attente.",
+        "Couldn’t reach {name}. The call is still on hold.",
+    ),
+    ("call.transferred", "Appel transféré à {name}", "Transferred to {name}"),
+    (
+        "call.transfer_unknown",
+        "Le transfert à {name} a été accepté. Résultat inconnu.",
+        "The transfer to {name} was accepted. The outcome is unknown.",
+    ),
     ("call.hold", "Mettre en attente", "Hold"),
     ("call.holding", "Mise en attente…", "Putting on hold…"),
     (
