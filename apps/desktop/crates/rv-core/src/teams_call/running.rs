@@ -240,6 +240,7 @@ impl Microphone {
 
 /// An offer of this side's that waits for its answer.
 struct Offered {
+    callback: String,
     at: Instant,
     renewal: Renewal,
     before: sdp::Sending,
@@ -679,6 +680,11 @@ async fn run(call: &mut Live<'_>, pushes: &mut broadcast::Receiver<(Instant, Val
                     continue;
                 }
                 let event = calling::call_event(&envelope);
+                if matches!(event, CallEvent::Rejected { .. } | CallEvent::Accepted { early: true, .. })
+                    && !call.expects_reply(&envelope)
+                {
+                    continue;
+                }
                 debug(&envelope, &event);
                 match event {
                     CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, (record, attempt)).await {
@@ -1308,13 +1314,14 @@ impl<'a> Live<'a> {
         record_candidates(self.record, &made.sdp, &offer);
         let modalities = sdp::modalities(&self.layout, sending);
         let before = std::mem::replace(&mut self.agreed, sending);
-        self.offered = Some(Offered { at: Instant::now(), renewal, before });
-        let caller = self.identity.caller();
+        let callback = calling::random_id();
+        let caller = calling::Caller { random: &callback, ..self.identity.caller() };
         let screen = before.screen != sending.screen;
         let mut body = calling::renegotiate(&caller, &offer, self.media_leg.as_deref(), &modalities, screen, renewal);
         if renewal == Renewal::Fresh && self.layout.is_group() {
             calling::describe_media(&mut body, sdp::media_descriptions(&self.layout, sdp::Sending::default()));
         }
+        self.offered = Some(Offered { callback, at: Instant::now(), renewal, before });
         if let Err(e) = self.post("new offer", &link, &body).await {
             self.withdraw(e.status == 491).await;
         }
@@ -1352,6 +1359,17 @@ impl<'a> Live<'a> {
             self.retry.at = None;
             self.voice.offer_again().await;
         }
+    }
+
+    fn expects_reply(&self, envelope: &Value) -> bool {
+        let endpoint = &self.identity.endpoint;
+        let on_leg = calling::is_call_callback(envelope, &format!("{endpoint}/{}", self.identity.random));
+        if !self.answered {
+            return on_leg;
+        }
+        self.offered.as_ref().is_some_and(|offer| {
+            on_leg || calling::is_call_callback(envelope, &format!("{endpoint}/{}", offer.callback))
+        })
     }
 
     async fn take(&mut self, event: CallEvent) {

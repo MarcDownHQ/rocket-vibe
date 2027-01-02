@@ -520,7 +520,7 @@ class RunningCall {
   private readonly ownShare: { listed: boolean; stream: number | null; accepted: number | null } = { listed: false, stream: null, accepted: null };
   private shareEnded = false;
   private announcing: ReturnType<typeof setTimeout> | null = null;
-  private offered: { at: number; renewal: Renewal; before: Sending } | null = null;
+  private offered: { callback: string; at: number; renewal: Renewal; before: Sending } | null = null;
   private readonly retry = new Retry();
   private again: ReturnType<typeof setTimeout> | null = null;
   /** Whether what goes out again restarts the connection, whatever this side sends. */
@@ -608,7 +608,7 @@ class RunningCall {
       if (this.done || !isCallCallback(envelope, this.caller.endpoint)) return;
       const event = callPushEvent(envelope);
       if (event.kind === 'ended') this.end(endReason(event.end, this.answered), false, event.end);
-      else this.step(() => this.take(event));
+      else this.step(() => this.take(event, envelope));
     });
     void (this.left ?? engine.left()).then((reason) => {
       if (typeof reason === 'string' && reason !== 'client_initiated') this.record?.end('by the media engine', reason);
@@ -1080,10 +1080,11 @@ class RunningCall {
     }
     if (renewal === 'fresh') this.renew(this.layout.group ? Layout.group() : new Layout());
     const offer = teamsOffer(sdp, sending, this.layout);
-    this.offered = { at: Date.now(), renewal, before: this.agreed };
+    const callback = this.deps.id();
+    this.offered = { callback, at: Date.now(), renewal, before: this.agreed };
     const screen = this.agreed.screen !== sending.screen;
     this.agreed = sending;
-    const body = renegotiateBody(this.caller, offer, this.mediaLeg, modalities(this.layout, sending), screen, renewal);
+    const body = renegotiateBody({ ...this.caller, random: callback }, offer, this.mediaLeg, modalities(this.layout, sending), screen, renewal);
     if (renewal === 'fresh' && this.layout.group) describeMedia(body, mediaDescriptions(this.layout, NOT_SENDING));
     this.record?.step('offers again', renewal === 'fresh' ? 'on a new connection' : renewal === 'restart' ? 'restarts the connection' : 'changes the videos');
     try {
@@ -1138,7 +1139,15 @@ class RunningCall {
     await this.engine.offerRejected?.();
   }
 
-  private async take(event: CallPushEvent): Promise<void> {
+  private expectsReply(envelope: Doc): boolean {
+    const { endpoint, random } = this.caller;
+    const onLeg = isCallCallback(envelope, `${endpoint}/${random}`);
+    if (!this.answered) return onLeg;
+    return this.offered !== null && (onLeg || isCallCallback(envelope, `${endpoint}/${this.offered.callback}`));
+  }
+
+  private async take(event: CallPushEvent, envelope: Doc): Promise<void> {
+    if ((event.kind === 'rejected' || (event.kind === 'accepted' && event.early)) && !this.expectsReply(envelope)) return;
     switch (event.kind) {
       case 'negotiation': return this.answer(event);
       case 'accepted': return this.accept(event);
