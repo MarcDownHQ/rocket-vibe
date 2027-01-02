@@ -38,6 +38,7 @@ export type ScreenWish={blocks:number|null;rate:number|null;bits:number|null;fre
 export type ExternalCallEngine={
   progress?:(status:CallProgress|null)=>void;
   lastParticipant?:(alone:boolean)=>void;
+  remoteHold?:(name:string|null)=>void;
   /**
    * Opens the session under this identity; `dataChannel` names a data channel the offer opens, `receiveVideos` the receive-only video sections it carries (the camera taking the first).
    * With `videoUpFront` the first offer carries the camera's and the screen's sections, sending nothing yet, and a start or stop makes no new offer.
@@ -68,7 +69,7 @@ export type ExternalCallEngine={
    * A `fresh` one is answered on a new peer connection, which opens `dataChannel` when it names one, the running one kept until the new one connects.
    */
   answerOffer?:(sdp:string,renewal?:{fresh:boolean;dataChannel:string|null})=>Promise<string|null>;
-  roster:(members:{id:string;name:string;muted:boolean}[])=>Promise<void>;
+  roster:(members:{id:string;name:string;muted:boolean;held?:boolean}[])=>Promise<void>;
   /** The call ended elsewhere, for this reason. */
   ended:(reason:string)=>Promise<void>;
   /** Resolves when the call is over here, with the engine's reason: `client_initiated` when hung up. */

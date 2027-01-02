@@ -284,6 +284,7 @@ pub struct Snapshot {
     pub call_video: Option<(bool, bool)>,
     pub call_progress: Option<rv_teams::calling::Progress>,
     pub last_participant: bool,
+    pub remote_hold: Option<String>,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -309,6 +310,7 @@ impl Default for Snapshot {
             call_video: None,
             call_progress: None,
             last_participant: false,
+            remote_hold: None,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -400,14 +402,18 @@ impl Snapshot {
             && self.ended.is_none()
     }
 
-    pub fn progress_label(&self) -> Option<&'static str> {
+    pub fn call_controls(&self) -> (bool, bool) {
+        let (camera, screen) = self.call_video.unwrap_or_default();
+        (camera, screen && self.remote_hold.is_none())
+    }
+
+    pub fn progress_label(&self) -> Option<&str> {
         use rv_teams::calling::Progress;
-        if self.last_participant
-            && self.call_progress.is_none()
-            && self.state == ConnectionState::Connected
-            && self.ended.is_none()
-        {
-            return Some(crate::i18n::t("call.lastParticipant"));
+        if self.call_progress.is_none() && self.state == ConnectionState::Connected && self.ended.is_none() {
+            if self.last_participant {
+                return Some(crate::i18n::t("call.lastParticipant"));
+            }
+            return self.remote_hold.as_deref();
         }
         Some(crate::i18n::t(match self.call_progress? {
             Progress::Ringing => "call.ringing",
@@ -457,6 +463,7 @@ impl Snapshot {
         self.sharing = false;
         self.call_progress = None;
         self.last_participant = false;
+        self.remote_hold = None;
         self.ended = Some(ended);
     }
 }
@@ -823,6 +830,10 @@ impl VoiceController {
     }
     pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
         self.inner.update(|s| s.snapshot.call_progress = progress);
+    }
+
+    pub(crate) fn remote_hold(&self, label: Option<String>) {
+        self.inner.update(|s| s.snapshot.remote_hold = label);
     }
 
     pub(crate) fn last_participant(&self, alone: bool) {
@@ -1253,7 +1264,11 @@ impl VoiceController {
         presenter: Option<String>,
     ) -> Option<impl Future<Output = ()> + Send + 'static + use<>> {
         let with_call = self.inner.update(|s| {
-            if s.snapshot.room.is_none() || s.snapshot.sharing || s.screen_presenter() != presenter.as_deref() {
+            if s.snapshot.room.is_none()
+                || s.snapshot.sharing
+                || s.snapshot.remote_hold.is_some()
+                || s.screen_presenter() != presenter.as_deref()
+            {
                 return None;
             }
             let first_share = s.snapshot.state == ConnectionState::Connecting && presenter.is_none();

@@ -138,7 +138,7 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/desktop/crates/rv-core/src/i18n.rs:2341](../../apps/desktop/crates/rv-core/src/i18n.rs#L2341) | endpoint | e2e.status |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2342](../../apps/desktop/crates/rv-core/src/i18n.rs#L2342) | endpoint | e2e.locked |
 | [apps/desktop/crates/rv-core/src/i18n.rs:2343](../../apps/desktop/crates/rv-core/src/i18n.rs#L2343) | endpoint | e2e.unlocked |
-| [apps/desktop/crates/rv-core/src/i18n.rs:2523](../../apps/desktop/crates/rv-core/src/i18n.rs#L2523) | endpoint | rooms.quoted_message |
+| [apps/desktop/crates/rv-core/src/i18n.rs:2526](../../apps/desktop/crates/rv-core/src/i18n.rs#L2526) | endpoint | rooms.quoted_message |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:32](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L32) | call:POST | "reactions" |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:34](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L34) | call:DELETE | &format!("users/{…}/posts/{…}/reactions/{…}") |
 | [apps/desktop/crates/rv-core/src/mattermost/actions.rs:40](../../apps/desktop/crates/rv-core/src/mattermost/actions.rs#L40) | call:PUT | &format!("channels/{…}/patch") |
@@ -859,12 +859,12 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [apps/mobile/ui/messages.ts:1373](../../apps/mobile/ui/messages.ts#L1373) | endpoint | e2e.unlock |
 | [apps/mobile/ui/messages.ts:1374](../../apps/mobile/ui/messages.ts#L1374) | endpoint | e2e.wrongPassword |
 | [apps/mobile/ui/messages.ts:1375](../../apps/mobile/ui/messages.ts#L1375) | endpoint | e2e.genericError |
-| [apps/mobile/ui/messages.ts:3319](../../apps/mobile/ui/messages.ts#L3319) | endpoint | e2e.title |
-| [apps/mobile/ui/messages.ts:3320](../../apps/mobile/ui/messages.ts#L3320) | endpoint | e2e.explanation |
-| [apps/mobile/ui/messages.ts:3322](../../apps/mobile/ui/messages.ts#L3322) | endpoint | e2e.field |
-| [apps/mobile/ui/messages.ts:3323](../../apps/mobile/ui/messages.ts#L3323) | endpoint | e2e.unlock |
-| [apps/mobile/ui/messages.ts:3324](../../apps/mobile/ui/messages.ts#L3324) | endpoint | e2e.wrongPassword |
-| [apps/mobile/ui/messages.ts:3325](../../apps/mobile/ui/messages.ts#L3325) | endpoint | e2e.genericError |
+| [apps/mobile/ui/messages.ts:3322](../../apps/mobile/ui/messages.ts#L3322) | endpoint | e2e.title |
+| [apps/mobile/ui/messages.ts:3323](../../apps/mobile/ui/messages.ts#L3323) | endpoint | e2e.explanation |
+| [apps/mobile/ui/messages.ts:3325](../../apps/mobile/ui/messages.ts#L3325) | endpoint | e2e.field |
+| [apps/mobile/ui/messages.ts:3326](../../apps/mobile/ui/messages.ts#L3326) | endpoint | e2e.unlock |
+| [apps/mobile/ui/messages.ts:3327](../../apps/mobile/ui/messages.ts#L3327) | endpoint | e2e.wrongPassword |
+| [apps/mobile/ui/messages.ts:3328](../../apps/mobile/ui/messages.ts#L3328) | endpoint | e2e.genericError |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | call:GET | 'settings.public' |
 | [apps/mobile/ui/realNames.ts:53](../../apps/mobile/ui/realNames.ts#L53) | endpoint | settings.public |
 | [apps/mobile/ui/serverRail.tsx:80](../../apps/mobile/ui/serverRail.tsx#L80) | endpoint | subscriptions.get |

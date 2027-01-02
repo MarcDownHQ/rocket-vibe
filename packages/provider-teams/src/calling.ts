@@ -826,7 +826,7 @@ export function sendingSteps(told: Sending, now: Sending): [Sending, Label][] {
  * `sources`: the cameras and screens its endpoints have, sending or not (a group call's). `version`: its entry's own, one older than the last taken being stale.
  */
 export type RosterChange = {
-  mri: string; name: string; present: boolean; detailsOnly?: boolean; sources: Source[]; version: number | null;
+  mri: string; name: string; present: boolean; detailsOnly?: boolean; audioHeld?: boolean; sources: Source[]; version: number | null;
   muted: boolean;
   /** Muted by someone else, which only the service lifts (`askUnmuteBody`). */
   serverMuted: boolean;
@@ -858,7 +858,7 @@ export type CallPushEvent =
   | { kind: 'relinked'; links: LegLinks }
   /** What the media server takes of this side's videos, by the stream id it gave each; a push can come twice, or after a newer one. */
   | { kind: 'wishes'; sequence: number | null; wishes: [number, ScreenWish][] }
-  | { kind: 'retargeted'; ok: boolean }
+  | { kind: 'retargeted'; ok: boolean; playback?: boolean }
   | { kind: 'other' };
 
 /** A transfer's `transferor` goes back as it came: the service's authorization is in it. */
@@ -975,6 +975,13 @@ const audioOf = (endpoint: unknown): Doc[] => {
   const streams = ((endpoint as Doc | null)?.call as Doc | undefined)?.mediaStreams;
   return Array.isArray(streams) ? streams.filter((stream: Doc) => stream?.type === 'audio') : [];
 };
+function audioHeld(live: [string, unknown][]): boolean | undefined {
+  const devices = live.map(([, endpoint]) => audioOf(endpoint));
+  if (devices.some((streams) => streams.some(({ direction }) => direction === 'sendrecv' || direction === 'sendonly' || direction === 'recvonly'))) return false;
+  if (devices.length && devices.every((streams) => streams.length && streams.every(({ direction }) => direction === 'inactive'))) return true;
+  return undefined;
+}
+
 const serverMuted = (endpoint: unknown) => {
   const audio = audioOf(endpoint);
   return audio.length > 0 && audio.every((stream) => stream.serverMuted === true);
@@ -1038,11 +1045,13 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
       const object = typeof endpoints === 'object' && endpoints !== null && !Array.isArray(endpoints) ? (endpoints as Record<string, unknown>) : null;
       const gone = 'state' in entry && (entry.state === null || entry.state === 'inactive');
       const live = object === null || gone ? [] : Object.entries(object).filter(([, endpoint]) => inCall(endpoint));
+      const held = audioHeld(live);
       const all = (is: (endpoint: unknown) => boolean) => live.length > 0 && live.every(([, endpoint]) => is(endpoint));
       return {
         mri,
         name: typeof name === 'string' ? name : '',
         present: live.length > 0,
+        ...(held === undefined ? {} : { audioHeld: held }),
         ...(!gone && endpoints === undefined ? { detailsOnly: true } : {}),
         sources: live.flatMap(([, endpoint]) => sourcesOf(endpoint)),
         version: numberOf(entry.version),
@@ -1056,8 +1065,9 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
   if (typeof body.mediaAcknowledgement === 'object' && body.mediaAcknowledgement !== null) return { kind: 'relinked', links: pushedLinks(body, body.mediaAcknowledgement as Doc) };
   const retarget = (body.retargetCompletion ?? body.retargetCompleted ?? (typeof envelope.url === 'string' && envelope.url.includes('/retargetCompletion') ? body : undefined)) as Doc | undefined;
   if (retarget !== undefined) {
-    const code = (retarget.retargetCompleted as Doc | undefined)?.code ?? retarget.code;
-    return { kind: 'retargeted', ok: typeof code !== 'number' || code === 0 };
+    const result = doc(retarget.retargetCompleted) ?? retarget;
+    const ok = result.code === 0;
+    return { kind: 'retargeted', ok, ...(ok && result.audioBotType === 'audioPlayback' ? { playback: true } : {}) };
   }
   const failure = doc(body.mediaNegotiationFailure);
   if (failure !== null) {
