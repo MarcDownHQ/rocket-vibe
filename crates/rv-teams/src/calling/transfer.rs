@@ -28,6 +28,14 @@ pub struct BlindTransfer {
     deadline_ms: Option<u64>,
 }
 
+pub fn valid_target(me: &str, peer: &str, target: &str) -> bool {
+    let Some(account) = target.strip_prefix("8:orgid:") else { return false };
+    account.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && account.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        && !target.eq_ignore_ascii_case(me)
+        && !target.eq_ignore_ascii_case(peer)
+}
+
 impl BlindTransfer {
     pub fn phase(&self) -> Phase {
         self.phase
@@ -47,14 +55,10 @@ impl BlindTransfer {
         now_ms: u64,
     ) -> Option<Request> {
         let peer = connected_peer.filter(|s| !s.is_empty())?;
-        let account = target.strip_prefix("8:orgid:")?;
-        if !matches!(self.phase, Phase::Idle | Phase::Failed)
-            || hold.phase() != HoldPhase::Held
-            || !account.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-            || !account.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            || target.eq_ignore_ascii_case(caller.mri)
-            || target.eq_ignore_ascii_case(peer)
-        {
+        if !valid_target(caller.mri, peer, target) {
+            return None;
+        }
+        if !matches!(self.phase, Phase::Idle | Phase::Failed) || hold.phase() != HoldPhase::Held {
             return None;
         }
         let url = leg.transfer.as_ref().filter(|s| calling_url(s).is_some())?.clone();
