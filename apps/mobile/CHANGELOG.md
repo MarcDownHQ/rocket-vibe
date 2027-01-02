@@ -9,6 +9,8 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- A red border marks your live screen preview in a Teams call, including full screen. It disappears when sharing stops or the call reconnects.
+
 - Zoom into a shared screen in a Teams call. Open it full screen, pinch or double-tap to zoom, drag to move around, and tap the fit button to see the whole screen.
 - When someone is presenting in a Teams call, you can now cancel or choose “Share instead” before replacing their screen.
 - During a Teams call, choose End and answer or Decline when another person calls. If the second caller has already hung up, your first call continues with the same microphone setting.
