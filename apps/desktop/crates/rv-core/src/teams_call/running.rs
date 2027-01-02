@@ -2,6 +2,7 @@
 //! in it, and the call that takes its place when it is merged or transferred.
 
 mod hold;
+mod transfer;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
@@ -516,12 +517,15 @@ async fn drive(
     let endpoint = call.identity.endpoint.clone();
     let conversation = call.created.get("conversationController").and_then(Value::as_str).unwrap_or("").to_owned();
     let answered_at = call.answered_at.clone();
-    let control = hold::drive(voice, teams, call.identity.clone(), call.hold.subscribe());
+    let mut transfer =
+        transfer::Session::new(pushes.resubscribe(), endpoint.clone(), conversation.clone(), answered_at.clone());
+    let control = hold::drive(voice, teams, call.identity.clone(), call.hold.subscribe(), &mut transfer);
     let (over, mut next) = tokio::select! {
         over = Box::pin(control) => (over, None),
         result = run(&mut call, pushes) => result,
         over = interruption(voice, endings, &endpoint, &conversation, &answered_at) => (over, None),
     };
+    let over = transfer.finish(voice, over);
     voice.hold_status(None, next.is_some() && voice.snapshot().local_hold);
     call.upkeep.abort_all();
     call.video_requests.abort_all();
@@ -545,6 +549,27 @@ async fn drive(
         _ => call.hand_over(calling::TRANSFER_UNANSWERED).await,
     }
     next
+}
+
+fn peer_end(
+    received: Instant,
+    envelope: &Value,
+    endpoint: &str,
+    conversation: &str,
+    answered_at: &OnceLock<Instant>,
+) -> Option<Over> {
+    if answered_at.get().is_some_and(|at| received.saturating_duration_since(*at) > SETTLED)
+        && crate::teams::frames::conversation_over(envelope)
+            .is_some_and(|over| calling::same_conversation(&over, conversation))
+    {
+        return Some(Over::REMOTE);
+    }
+    if calling::is_call_callback(envelope, endpoint)
+        && let CallEvent::Ended(end) = calling::call_event(envelope)
+    {
+        return Some(Over::ended(end, answered_at.get().copied()));
+    }
+    None
 }
 
 async fn interruption(
@@ -571,16 +596,8 @@ async fn interruption(
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => return Over::LEFT,
                 };
-                if answered_at.get().is_some_and(|at| received.saturating_duration_since(*at) > SETTLED)
-                    && crate::teams::frames::conversation_over(&envelope)
-                        .is_some_and(|over| calling::same_conversation(&over, conversation))
-                {
-                    return Over::REMOTE;
-                }
-                if calling::is_call_callback(&envelope, endpoint)
-                    && let CallEvent::Ended(end) = calling::call_event(&envelope)
-                {
-                    return Over::ended(end, answered_at.get().copied());
+                if let Some(over) = peer_end(received, &envelope, endpoint, conversation, answered_at) {
+                    return over;
                 }
             }
         }
@@ -1120,11 +1137,24 @@ impl<'a> Live<'a> {
                 crate::teams::translate::bot(id) || id.to_ascii_lowercase().ends_with(calling::ECHO_BOT)
             });
         let link = self.leg.hold.as_ref().filter(|_| eligible);
+        let transfer = self
+            .leg
+            .transfer
+            .as_ref()
+            .filter(|_| link.is_some() && self.voice.snapshot().state == ConnectionState::Connected);
+        let peer = transfer.and_then(|_| {
+            self.roster
+                .keys()
+                .find(|id| !crate::teams::translate::bot(id))
+                .or_else(|| self.other.as_ref()?.mri.as_ref())
+        });
         self.hold.send_if_modified(|current| {
-            if current.link.as_ref() == link {
+            if current.link.as_ref() == link && current.transfer.as_ref() == transfer && current.peer.as_ref() == peer {
                 return false;
             }
             current.link = link.cloned();
+            current.transfer = transfer.cloned();
+            current.peer = peer.cloned();
             true
         });
     }

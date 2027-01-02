@@ -226,6 +226,8 @@ impl Ended {
         let ended_there = matches!(
             reason.as_str(),
             "remote_ended"
+                | "transferred"
+                | "transfer_unknown"
                 | "no_answer"
                 | "teams_signalling"
                 | "declined"
@@ -252,6 +254,42 @@ impl Ended {
             "participant_removed" | "room_deleted" | "room_closed" | "removed" => Self::Removed(reason.into()),
             other => Self::Failed(other.into()),
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransferAction {
+    Choose,
+    Cancel,
+    Send { target: String, name: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferPhase {
+    Available,
+    Preparing,
+    Choosing,
+    Waiting,
+    Calling,
+    Failed,
+    Transferred,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallTransfer {
+    pub peer: String,
+    pub phase: TransferPhase,
+    pub target_name: Option<String>,
+}
+
+impl CallTransfer {
+    pub fn pending(&self) -> bool {
+        matches!(self.phase, TransferPhase::Waiting | TransferPhase::Calling)
+    }
+
+    pub fn finished(&self) -> bool {
+        matches!(self.phase, TransferPhase::Transferred | TransferPhase::Unknown)
     }
 }
 
@@ -313,6 +351,7 @@ pub struct Snapshot {
     pub remote_hold: Option<String>,
     pub local_hold: bool,
     pub call_hold: Option<CallHold>,
+    pub call_transfer: Option<CallTransfer>,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -341,6 +380,7 @@ impl Default for Snapshot {
             remote_hold: None,
             local_hold: false,
             call_hold: None,
+            call_transfer: None,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -434,7 +474,7 @@ impl Snapshot {
 
     pub fn hold_button(&self, action: HoldAction) -> Option<&'static str> {
         let hold = self.call_hold?;
-        if self.ended.is_some() {
+        if self.ended.is_some() || self.call_transfer.as_ref().is_some_and(|t| t.pending() || t.finished()) {
             return None;
         }
         let key = match (hold.phase, action) {
@@ -539,6 +579,7 @@ impl Snapshot {
         self.remote_hold = None;
         self.local_hold = false;
         self.call_hold = None;
+        self.call_transfer = self.call_transfer.take().filter(CallTransfer::finished);
         self.ended = Some(ended);
     }
 }
@@ -640,6 +681,7 @@ struct Inner {
     shared: Mutex<Shared>,
     changes: broadcast::Sender<()>,
     hold_actions: broadcast::Sender<HoldAction>,
+    transfer_actions: broadcast::Sender<(String, TransferAction)>,
     process: tokio::sync::Mutex<Option<Sidecar>>,
     generation: AtomicU64,
     key_refresh: Duration,
@@ -862,6 +904,7 @@ impl VoiceController {
                 }),
                 changes,
                 hold_actions: broadcast::channel(16).0,
+                transfer_actions: broadcast::channel(16).0,
                 process: tokio::sync::Mutex::new(None),
                 generation: AtomicU64::new(0),
                 key_refresh: KEY_REFRESH,
@@ -917,6 +960,36 @@ impl VoiceController {
     }
     pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
         self.inner.update(|s| s.snapshot.call_progress = progress);
+    }
+
+    pub fn transfer_action(&self, action: TransferAction) {
+        let snapshot = self.snapshot();
+        if let Some(transfer) = snapshot.call_transfer
+            && snapshot.ended.is_none()
+            && matches!(
+                (&action, transfer.phase),
+                (TransferAction::Choose, TransferPhase::Available | TransferPhase::Failed)
+                    | (
+                        TransferAction::Cancel,
+                        TransferPhase::Preparing | TransferPhase::Choosing | TransferPhase::Failed
+                    )
+                    | (TransferAction::Send { .. }, TransferPhase::Choosing | TransferPhase::Failed)
+            )
+        {
+            let _ = self.inner.transfer_actions.send((transfer.peer, action));
+        }
+    }
+
+    pub(crate) fn transfer_actions(&self) -> broadcast::Receiver<(String, TransferAction)> {
+        self.inner.transfer_actions.subscribe()
+    }
+
+    pub(crate) fn transfer_status(&self, status: Option<CallTransfer>) {
+        self.inner.update(|s| {
+            if s.snapshot.ended.is_none() {
+                s.snapshot.call_transfer = status;
+            }
+        });
     }
 
     pub fn hold_action(&self, action: HoldAction) {

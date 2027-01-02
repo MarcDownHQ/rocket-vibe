@@ -13,7 +13,9 @@ use rv_core::store::Store;
 use rv_core::teams::auth::{Endpoints, Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
 use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
-use rv_core::voice::{ConnectionState, Ended, HoldAction, HoldPhase, Share, Snapshot, VoiceController};
+use rv_core::voice::{
+    ConnectionState, Ended, HoldAction, HoldPhase, Share, Snapshot, TransferAction, TransferPhase, VoiceController,
+};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -1215,6 +1217,184 @@ impl Call {
         assert!(self.phase(HoldPhase::Live).await.call_hold.unwrap().can_hold);
         self.voice.hold_action(HoldAction::Hold);
     }
+}
+
+impl Call {
+    async fn transfer_phase(&self, phase: TransferPhase) -> Snapshot {
+        self.until(|s| s.call_transfer.as_ref().is_some_and(|t| t.phase == phase)).await
+    }
+
+    async fn offer_transfer(&self, from: &Value) {
+        self.hold_link(from, "placed");
+        self.phase(HoldPhase::Live).await;
+        assert!(self.voice.snapshot().call_transfer.is_none());
+        let links = json!({"transfer": format!("{HOST}/placed/transfer")});
+        self.push(from, "call/mediaAcknowledgement", json!({"mediaAcknowledgement": {"links": links}}));
+        let live = self.transfer_phase(TransferPhase::Available).await;
+        assert_eq!(live.call_transfer.unwrap().peer, BOB);
+        self.voice.transfer_action(TransferAction::Choose);
+    }
+
+    fn send_to(&self, target: &str) {
+        self.voice.transfer_action(TransferAction::Send { target: target.to_owned(), name: "Carl".to_owned() });
+    }
+
+    async fn transfer(&self, from: &Value) -> Value {
+        self.offer_transfer(from).await;
+        assert!(self.transfer_phase(TransferPhase::Choosing).await.local_hold);
+        self.send_to(CARL);
+        self.send_to(CARL);
+        let post = self.asked("/placed/transfer", 1).await;
+        assert_eq!(post["callTransfer"]["target"]["id"], CARL);
+        let waiting = self.transfer_phase(TransferPhase::Waiting).await;
+        assert!(waiting.hold_button(HoldAction::Resume).is_none());
+        post["callTransfer"]["links"]["transferAcceptance"].clone()
+    }
+
+    fn accept_transfer(&self, callback: &Value) {
+        self.push(callback, "call/transferAcceptance", json!({"transferAcceptance": {}}));
+    }
+
+    fn complete_transfer(&self, callback: &Value, code: Value) {
+        self.push(callback, "call/transferCompletion", json!({"transferCompletion": {"code": code}}));
+    }
+}
+
+#[tokio::test]
+async fn blind_transfer_needs_a_successful_hold_and_cancelling_stays_silent() {
+    let (call, placed) = Call::unlisted(service).await;
+    call.offer_transfer(&placed).await;
+    assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
+    call.send_to(CARL);
+    assert!(call.never_asked("/placed/transfer"));
+    call.voice.disconnect().await;
+
+    let (call, placed) = Call::unlisted(hold_service).await;
+    call.offer_transfer(&placed).await;
+    call.transfer_phase(TransferPhase::Choosing).await;
+    call.voice.transfer_action(TransferAction::Cancel);
+    assert!(call.transfer_phase(TransferPhase::Available).await.local_hold);
+    call.send_to(CARL);
+    call.voice.transfer_action(TransferAction::Choose);
+    call.transfer_phase(TransferPhase::Choosing).await;
+    for target in [ME, BOB, "4:+15550111", "28:bot", ""] {
+        call.send_to(target);
+    }
+    call.voice.transfer_action(TransferAction::Cancel);
+    call.transfer_phase(TransferPhase::Available).await;
+    assert_eq!(call.asks_for("/placed/hold"), 1);
+    assert!(call.never_asked("/placed/transfer"));
+    assert!(call.never_asked("/placed/resume"));
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn blind_transfer_leaves_once_on_completion_and_keeps_the_outcome() {
+    let (call, placed) = Call::unlisted(hold_service).await;
+    let callback = call.transfer(&placed).await;
+    call.accept_transfer(&callback);
+    let status = call.transfer_phase(TransferPhase::Calling).await;
+    assert!(status.local_hold);
+    call.voice.hold_action(HoldAction::Resume);
+    assert!(call.never_asked("/placed/leave"));
+    call.complete_transfer(&callback, json!(0));
+    let done = call.until(|s| s.ended.is_some()).await;
+    assert_eq!(done.ended, Some(Ended::from_reason("transferred")));
+    let transfer = done.call_transfer.unwrap();
+    assert_eq!(transfer.phase, TransferPhase::Transferred);
+    assert_eq!(transfer.target_name.as_deref(), Some("Carl"));
+    call.asked("/placed/leave", 1).await;
+    assert_eq!(call.asks_for("/placed/transfer"), 1);
+    assert_eq!(call.asks_for("/placed/leave"), 1);
+    assert!(call.never_asked("/placed/resume"));
+}
+
+#[tokio::test]
+async fn blind_transfer_refusal_allows_retry_and_old_callbacks_cannot_complete_it() {
+    let tries = AtomicUsize::new(0);
+    let (call, placed) = Call::unlisted(move |request| match request.path() {
+        "/placed/transfer" if tries.fetch_add(1, Ordering::SeqCst) == 0 => respond(403, ""),
+        _ => hold_service(request),
+    })
+    .await;
+    call.offer_transfer(&placed).await;
+    call.transfer_phase(TransferPhase::Choosing).await;
+    call.send_to(CARL);
+    assert!(call.transfer_phase(TransferPhase::Failed).await.local_hold);
+    let first = call.asked("/placed/transfer", 1).await;
+    call.send_to(CARL);
+    let second = call.asked("/placed/transfer", 2).await;
+    call.complete_transfer(&first["callTransfer"]["links"]["transferCompletion"], json!(0));
+    let second = &second["callTransfer"]["links"]["transferCompletion"];
+    call.accept_transfer(second);
+    call.transfer_phase(TransferPhase::Calling).await;
+    call.complete_transfer(second, json!("0"));
+    assert!(call.transfer_phase(TransferPhase::Failed).await.local_hold);
+    assert!(call.never_asked("/placed/leave"));
+    call.voice.hold_action(HoldAction::Resume);
+    assert!(!call.phase(HoldPhase::Live).await.local_hold);
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn blind_transfer_treats_peer_departure_as_success_only_after_acceptance() {
+    for accepted in [false, true] {
+        let (call, placed) = Call::unlisted(hold_service).await;
+        let callback = call.transfer(&placed).await;
+        if accepted {
+            call.accept_transfer(&callback);
+        }
+        call.push(&placed, "call/end", json!({"callEnd": {"code": 0}}));
+        if !accepted {
+            call.accept_transfer(&callback);
+        }
+        let done = call.until(|s| s.ended.is_some()).await;
+        if accepted {
+            assert_eq!(done.call_transfer.unwrap().phase, TransferPhase::Transferred);
+            call.asked("/placed/leave", 1).await;
+        } else {
+            assert!(done.call_transfer.is_none());
+            assert_eq!(done.ended, Some(Ended::from_reason("remote_ended")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn blind_transfer_times_out_held_before_acceptance_and_unknown_after() {
+    let (call, placed) = Call::unlisted(hold_service).await;
+    call.transfer(&placed).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    assert!(call.transfer_phase(TransferPhase::Failed).await.local_hold);
+    assert!(call.never_asked("/placed/leave"));
+    call.send_to(CARL);
+    let post = call.asked("/placed/transfer", 2).await;
+    call.accept_transfer(&post["callTransfer"]["links"]["transferAcceptance"]);
+    call.transfer_phase(TransferPhase::Calling).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    let done = call.until(|s| s.ended.is_some()).await;
+    assert_eq!(done.call_transfer.unwrap().phase, TransferPhase::Unknown);
+    assert_eq!(done.ended, Some(Ended::from_reason("transfer_unknown")));
+    call.asked("/placed/leave", 1).await;
+}
+
+#[tokio::test]
+async fn blind_transfer_allows_leave_while_the_request_is_in_flight() {
+    let (call, placed) = Call::unlisted(|request| {
+        let mut response = hold_service(request);
+        if request.path() == "/placed/transfer" {
+            response.delay = Duration::from_secs(5);
+        }
+        response
+    })
+    .await;
+    call.transfer(&placed).await;
+    call.voice.disconnect().await;
+    tokio::time::timeout(Duration::from_secs(1), call.asked("/placed/leave", 1)).await.unwrap();
+    assert!(call.voice.snapshot().call_transfer.is_none());
 }
 
 #[tokio::test]
