@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- A red border marks your live screen preview in a Teams call, including full screen. It disappears when sharing stops or the call reconnects.
+
 - Open a Teams presentation in its own window and move it to a second monitor. Closing the window leaves the call running.
 - Zoom into a shared screen in a Teams call. Expand the screen, zoom with the controls and drag to read a detail. Fit brings the whole screen back.
 - When someone is presenting in a Teams call, you can now cancel or choose “Share instead” before replacing their screen.

@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+A red outline in the call marks your own live Teams screen preview, including full screen. It appears once Teams accepts and capture produces a picture. It disappears while reconnecting and when sharing ends. On mobile it follows the preview into the small card beside another presentation. Indicators on the actual desktop or other apps remain under system control (DEC-20270102-46ff94).
+
 On desktop, choose **Open shared screen in a new window** beside the full-screen button on someone else's presentation. Move or resize the window, zoom in or drag the picture while keeping the call controls in the original window. The same button brings the viewer back to the front. Escape or closing the viewer leaves the call running. The viewer closes when the presentation stops, someone takes over or the call ends (DEC-20270101-d7b863).
 
 To read small text, expand the shared screen. On desktop use the minus, plus and fit buttons, then drag the picture. GPUI and GTK also accept the mouse wheel. SwiftUI accepts a pinch. On mobile, pinch or double-tap the incoming picture, or use the buttons. Drag to move around and double-tap again or choose Fit to see the whole screen. One tap still closes full screen. Zoom affects only your view (DEC-20270101-c1ed79).

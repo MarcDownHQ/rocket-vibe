@@ -341,6 +341,10 @@ impl Snapshot {
         }
     }
 
+    pub fn sharing_live(&self) -> bool {
+        self.ended.is_none() && self.state == ConnectionState::Connected && self.share() == Share::On
+    }
+
     fn can_share_sound(&self) -> bool {
         cfg!(any(windows, target_os = "linux")) && self.state == ConnectionState::Connected && self.share() == Share::On
     }
@@ -1732,6 +1736,31 @@ mod tests {
             screen: false,
             name: None,
         }
+    }
+
+    #[test]
+    fn only_a_connected_accepted_local_picture_is_live() {
+        let mut call = Snapshot {
+            state: ConnectionState::Connected,
+            sharing: true,
+            participants: vec![person("me", true), Participant { screen: true, ..person("peer", false) }],
+            ..Default::default()
+        };
+        call.share_accepted = true;
+        assert!(!call.sharing_live());
+        call.share_accepted = false;
+        call.participants[0].screen = true;
+        assert!(!call.sharing_live());
+        call.share_accepted = true;
+        assert!(call.sharing_live());
+        call.state = ConnectionState::Reconnecting;
+        assert!(!call.sharing_live());
+        call.state = ConnectionState::Connected;
+        call.sharing = false;
+        assert!(!call.sharing_live());
+        call.sharing = true;
+        call.ended = Some(Ended::Left);
+        assert!(!call.sharing_live());
     }
 
     #[tokio::test]

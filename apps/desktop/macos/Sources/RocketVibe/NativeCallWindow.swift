@@ -193,8 +193,14 @@ private struct NativeCallView: View {
                                 .help(L("voice_session.exit_fullscreen"))
                                 .keyboardShortcut(modals.isEmpty ? KeyboardShortcut.cancelAction : nil)
                         }
+                        .overlay {
+                            if expanded.screen && member.local && state?.sharingLive == true {
+                                Rectangle().strokeBorder(Vibe.alert, lineWidth: 3).allowsHitTesting(false)
+                            }
+                        }
                         .onTapGesture(count: 2) { self.expanded = nil }
                 } else if let sharer = members.first(where: { $0.screen && !$0.local }) ?? members.first(where: \.screen) {
+                    let live = sharer.local && state?.sharingLive == true
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 20).fill(Vibe.night)
@@ -216,7 +222,11 @@ private struct NativeCallView: View {
                                 .accessibilityLabel(L("call.share_window"))
                             }
                         }
-                        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Vibe.line, lineWidth: 2))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 20)
+                                .strokeBorder(live ? Vibe.alert : Vibe.line, lineWidth: live ? 3 : 2)
+                                .allowsHitTesting(false)
+                        }
                         ScrollView {
                             VStack(spacing: 10) {
                                 ForEach(members, id: \.id) { member in

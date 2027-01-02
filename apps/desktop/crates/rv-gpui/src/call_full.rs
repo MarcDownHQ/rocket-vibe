@@ -32,6 +32,7 @@ struct Full {
     pan: Point<Pixels>,
     drag: Option<(Point<Pixels>, Point<Pixels>)>,
     frame: Option<Size<DevicePixels>>,
+    live: bool,
 }
 
 /// The display full screen now: one at a time.
@@ -150,6 +151,7 @@ fn video_view(
             pan: Point::default(),
             drag: None,
             frame: None,
+            live: false,
         }
     })
 }
@@ -215,7 +217,9 @@ impl Full {
                     .voice
                     .frame(&self.identity, self.source)
                     .map(|f| size(DevicePixels(f.width as i32), DevicePixels(f.height as i32)));
-                if self.frame != frame {
+                let live = self.identity == rv_core::voice::LOCAL_PREVIEW && now.sharing_live();
+                if self.frame != frame || self.live != live {
+                    self.live = live;
                     self.frame = frame;
                     cx.notify();
                 }
@@ -224,7 +228,12 @@ impl Full {
         }
         match now.participants.iter().find(|p| p.screen).filter(|_| self.mode == Mode::Follow && now.ended.is_none()) {
             Some(sharer) => {
-                self.identity = sharer.identity.clone();
+                self.identity = if sharer.local && self.voice.is_external_call() {
+                    rv_core::voice::LOCAL_PREVIEW.to_owned()
+                } else {
+                    sharer.identity.clone()
+                };
+                self.live = false;
                 self.zoom = 1.;
                 self.pan = Point::default();
                 self.drag = None;
@@ -329,6 +338,9 @@ impl Render for Full {
                 }
             })
             .child(picture)
+            .when(self.live, |view| {
+                view.child(div().absolute().inset_0().border(px(3.)).border_color(rgb(crate::style::ALERT)))
+            })
             .when(self.zoomable(), |view| view.child(self.controls(cx)))
             .when(!windowed, |view| {
                 view.child(

@@ -314,11 +314,18 @@ fn bind_viewer(button: &gtk::Button, voice: &VoiceController, identity: &str, so
             return;
         }
         let window = video_window(Some(root), &voice, Rc::new(RefCell::new(identity.clone())), source, windowed);
+        let local =
+            source == VideoSource::Screen && identity == rv_core::voice::LOCAL_PREVIEW && voice.is_external_call();
         shown.set(Some(&window));
         let (weak, voice, identity) = (window.downgrade(), voice.clone(), identity.clone());
         glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
             let Some(window) = weak.upgrade() else { return glib::ControlFlow::Break };
             let snapshot = voice.snapshot();
+            if local && snapshot.sharing_live() {
+                window.add_css_class("sharing-live");
+            } else {
+                window.remove_css_class("sharing-live");
+            }
             let present = if windowed {
                 voice::shared_screen_present(&snapshot, &identity)
             } else {
