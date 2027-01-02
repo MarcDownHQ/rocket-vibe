@@ -35,7 +35,21 @@ export type CallProgress='ringing'|'forwarded'|'voicemail';
 export type ShareEnd={why:'refused'|'held'}|{why:'taken';name:string|null};
 /** What a media server takes of this side's shared screen: squares of 16 pixels a side in a picture, pictures a second, kilobits a second (null: no ceiling, 0 in one of them: a pause), and whether a complete picture is to go at once. */
 export type ScreenWish={blocks:number|null;rate:number|null;bits:number|null;fresh:boolean};
+export type HoldAction='hold'|'resume'|'back';
+export type HoldState={
+  phase:'live'|'holding'|'held'|'resuming'|'holdFailed'|'resumeFailed'|'replaced';
+  since:number|null;
+  shareEnded:boolean;
+  canHold:boolean;
+};
+export type HoldControl={
+  /** Resolves only after this call's media has stopped or been restored. Holding cancels pending shares too. */
+  setHeld:(held:boolean)=>Promise<boolean>;
+  show:(state:HoldState|null)=>void;
+  listen:(action:(request:HoldAction)=>void)=>()=>void;
+};
 export type ExternalCallEngine={
+  localHold?:HoldControl;
   progress?:(status:CallProgress|null)=>void;
   lastParticipant?:(alone:boolean)=>void;
   remoteHold?:(name:string|null)=>void;
