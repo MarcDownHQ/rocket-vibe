@@ -6503,19 +6503,19 @@
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 519,
+      "line": 520,
       "kind": "url",
       "surface": "/api/v1/suggestions"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 537,
+      "line": 538,
       "kind": "url",
       "surface": "/api/v2/query"
     },
     {
       "file": "crates/rv-teams/src/service.rs",
-      "line": 730,
+      "line": 731,
       "kind": "url",
       "surface": "/api/csa"
     },

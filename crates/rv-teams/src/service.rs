@@ -10,6 +10,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::auth::{AGGREGATOR, CALLING, GRAPH, ORIGIN, PRESENCE_SCOPE, SPACES, SUBSTRATE, TEMPLATES, Tokens, refusal};
+use crate::calling::calling_url;
 use crate::client::{self, Answer};
 use crate::compose::{compose_edit, compose_post, escape};
 use crate::media;
@@ -1391,15 +1392,6 @@ impl Service {
 
 fn ids(id: &str) -> Result<(&str, &str), RestError> {
     split_id(id).ok_or_else(|| refusal("message_id", 0))
-}
-
-/// A link of Teams' calling service: https on its own hosts only, since the
-/// Skype token goes with it.
-fn calling_url(raw: &str) -> Option<url::Url> {
-    let url = url::Url::parse(raw).ok()?;
-    let host = url.host_str()?;
-    let ours = [".teams.microsoft.com", ".skype.com"].iter().any(|d| host.ends_with(d));
-    (url.scheme() == "https" && url.username().is_empty() && ours).then_some(url)
 }
 
 fn thread_target(rid: &str, root: Option<&str>) -> String {

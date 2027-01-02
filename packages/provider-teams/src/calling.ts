@@ -924,6 +924,17 @@ const inCall = (endpoint: unknown) => {
   return e?.call !== undefined || e?.lobby === undefined;
 };
 
+/** A link of Teams' calling service: https on its own hosts only, since the Skype token goes with it. */
+export function callingUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname;
+    return url.protocol === 'https:' && url.username === '' && (host.endsWith('.teams.microsoft.com') || host.endsWith('.skype.com'));
+  } catch {
+    return false;
+  }
+}
+
 const httpsOf = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? v : null);
 
 export const NO_LINKS: LegLinks = { callLeg: null, renegotiation: null, mediaDescriptions: null, channelParameters: null, videoControl: null };

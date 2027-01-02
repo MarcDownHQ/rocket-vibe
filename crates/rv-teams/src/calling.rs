@@ -694,6 +694,15 @@ pub fn relay_servers(tokens: &Value) -> Vec<RelayServer> {
 }
 
 /// A link of Teams' own calling stack, not one of this client's callbacks.
+/// A link of Teams' calling service: https on its own hosts only, since the
+/// Skype token goes with it.
+pub(crate) fn calling_url(raw: &str) -> Option<url::Url> {
+    let url = url::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    let ours = [".teams.microsoft.com", ".skype.com"].iter().any(|d| host.ends_with(d));
+    (url.scheme() == "https" && url.username().is_empty() && ours).then_some(url)
+}
+
 fn https_link(doc: &Value, path: &str) -> Option<String> {
     doc.pointer(path).and_then(Value::as_str).filter(|u| u.starts_with("https://")).map(str::to_owned)
 }
