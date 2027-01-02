@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+If Teams moves a one-to-one call to a media server, the call can stay connected after the other person leaves. Android, GPUI, GTK and SwiftUI show “You're the only one left in the call” until someone rejoins. You can wait or hang up.
+
 When sharing a whole display, **Minimize the call window when sharing starts** is checked by default. Uncheck it to keep the controls in view. Choosing a specific window leaves the call window alone. Where the system chooses the source (Wayland), the option starts unchecked and applies before the system picker opens. Each new share starts with the default. The call stays connected. This is a request to the desktop window manager. The call can still appear during the transition, if minimization is ignored or if you restore it. Share a specific window to limit capture (DEC-20270102-faf139).
 
 A red outline in the call marks your own live Teams screen preview, including full screen. It appears once Teams accepts and capture produces a picture. It disappears while reconnecting and when sharing ends. On mobile it follows the preview into the small card beside another presentation. Indicators on the actual desktop or other apps remain under system control (DEC-20270102-46ff94).

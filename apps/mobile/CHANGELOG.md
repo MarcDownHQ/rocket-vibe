@@ -9,6 +9,8 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- In a one-to-one call that Teams moves to a media server, the call now tells you when you're the only person left. You can stay connected and wait for someone to rejoin.
+
 - A red border marks your live screen preview in a Teams call, including full screen. It disappears when sharing stops or the call reconnects.
 
 - Zoom into a shared screen in a Teams call. Open it full screen, pinch or double-tap to zoom, drag to move around, and tap the fit button to see the whole screen.
