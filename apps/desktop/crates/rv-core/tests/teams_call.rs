@@ -1231,6 +1231,8 @@ impl Call {
         let links = json!({"transfer": format!("{HOST}/placed/transfer")});
         self.push(from, "call/mediaAcknowledgement", json!({"mediaAcknowledgement": {"links": links}}));
         let live = self.transfer_phase(TransferPhase::Available).await;
+        assert!(live.transfer_button().is_some());
+        assert_eq!(live.transfer_peer(), None);
         assert_eq!(live.call_transfer.unwrap().peer, BOB);
         self.voice.transfer_action(TransferAction::Choose);
     }
@@ -1241,13 +1243,18 @@ impl Call {
 
     async fn transfer(&self, from: &Value) -> Value {
         self.offer_transfer(from).await;
-        assert!(self.transfer_phase(TransferPhase::Choosing).await.local_hold);
-        self.send_to(CARL);
-        self.send_to(CARL);
+        let picker = self.transfer_phase(TransferPhase::Choosing).await;
+        assert!(picker.local_hold && picker.can_cancel_transfer());
+        assert_eq!(picker.transfer_peer(), Some(BOB));
+        self.voice.confirm_transfer(BOB, CARL.into(), "Carl".into());
+        self.voice.confirm_transfer(BOB, CARL.into(), "Carl".into());
         let post = self.asked("/placed/transfer", 1).await;
         assert_eq!(post["callTransfer"]["target"]["id"], CARL);
         let waiting = self.transfer_phase(TransferPhase::Waiting).await;
         assert!(waiting.hold_button(HoldAction::Resume).is_none());
+        assert_eq!(waiting.transfer_peer(), None);
+        assert!(!waiting.can_cancel_transfer());
+        assert!(waiting.transfer_label().unwrap().contains("Carl"));
         post["callTransfer"]["links"]["transferAcceptance"].clone()
     }
 
@@ -1277,6 +1284,7 @@ async fn blind_transfer_needs_a_successful_hold_and_cancelling_stays_silent() {
     call.send_to(CARL);
     call.voice.transfer_action(TransferAction::Choose);
     call.transfer_phase(TransferPhase::Choosing).await;
+    call.voice.confirm_transfer("8:orgid:stale", CARL.into(), "Carl".into());
     for target in [ME, BOB, "4:+15550111", "28:bot", ""] {
         call.send_to(target);
     }
@@ -1300,6 +1308,9 @@ async fn blind_transfer_leaves_once_on_completion_and_keeps_the_outcome() {
     call.complete_transfer(&callback, json!(0));
     let done = call.until(|s| s.ended.is_some()).await;
     assert_eq!(done.ended, Some(Ended::from_reason("transferred")));
+    assert!(done.transfer_label().unwrap().contains("Carl"));
+    assert_ne!(done.transfer_label(), status.transfer_label());
+    assert!(done.transfer_button().is_none());
     let transfer = done.call_transfer.unwrap();
     assert_eq!(transfer.phase, TransferPhase::Transferred);
     assert_eq!(transfer.target_name.as_deref(), Some("Carl"));
@@ -1320,7 +1331,10 @@ async fn blind_transfer_refusal_allows_retry_and_old_callbacks_cannot_complete_i
     call.offer_transfer(&placed).await;
     call.transfer_phase(TransferPhase::Choosing).await;
     call.send_to(CARL);
-    assert!(call.transfer_phase(TransferPhase::Failed).await.local_hold);
+    let failed = call.transfer_phase(TransferPhase::Failed).await;
+    assert!(failed.local_hold && failed.transfer_button().is_some());
+    assert!(failed.hold_button(HoldAction::Resume).is_some());
+    assert!(failed.transfer_label().unwrap().contains("Carl"));
     let first = call.asked("/placed/transfer", 1).await;
     call.send_to(CARL);
     let second = call.asked("/placed/transfer", 2).await;
@@ -1376,6 +1390,8 @@ async fn blind_transfer_times_out_held_before_acceptance_and_unknown_after() {
     tokio::time::advance(Duration::from_secs(61)).await;
     tokio::time::resume();
     let done = call.until(|s| s.ended.is_some()).await;
+    assert!(done.transfer_label().unwrap().contains("Carl"));
+    assert!(done.transfer_button().is_none());
     assert_eq!(done.call_transfer.unwrap().phase, TransferPhase::Unknown);
     assert_eq!(done.ended, Some(Ended::from_reason("transfer_unknown")));
     call.asked("/placed/leave", 1).await;
