@@ -826,7 +826,7 @@ export function sendingSteps(told: Sending, now: Sending): [Sending, Label][] {
  * `sources`: the cameras and screens its endpoints have, sending or not (a group call's). `version`: its entry's own, one older than the last taken being stale.
  */
 export type RosterChange = {
-  mri: string; name: string; present: boolean; sources: Source[]; version: number | null;
+  mri: string; name: string; present: boolean; detailsOnly?: boolean; sources: Source[]; version: number | null;
   muted: boolean;
   /** Muted by someone else, which only the service lifts (`askUnmuteBody`). */
   serverMuted: boolean;
@@ -1043,6 +1043,7 @@ export function callPushEvent(envelope: Doc): CallPushEvent {
         mri,
         name: typeof name === 'string' ? name : '',
         present: live.length > 0,
+        ...(!gone && endpoints === undefined ? { detailsOnly: true } : {}),
         sources: live.flatMap(([, endpoint]) => sourcesOf(endpoint)),
         version: numberOf(entry.version),
         muted: all(mutedAt),

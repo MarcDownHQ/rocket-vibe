@@ -552,6 +552,7 @@ class RunningCall {
 
   start(): void {
     const { engine } = this;
+    engine.lastParticipant?.(false);
     const subscribe = this.link('subscribe');
     if (subscribe !== null) void this.holdLease(subscribe);
     const metadata = this.link('updateEndpointMetadata');
@@ -1076,6 +1077,7 @@ class RunningCall {
 
   private renew(layout: Layout): void {
     if (layout.group) this.engine.shareAccepted?.(false);
+    else this.engine.lastParticipant?.(false);
     this.layout = layout;
     this.group = null;
     this.told.sent = NOT_SENDING;
@@ -1284,6 +1286,8 @@ class RunningCall {
   private async takeRoster(event: Extract<CallPushEvent, { kind: 'roster' }>): Promise<void> {
     const changes = this.order.take(event.changes, event.sequence);
     if (changes === null) return;
+    const company = () => [...this.roster.keys()].some((id) => !isBot(id));
+    const before = company();
     if (event.full) {
       const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
       for (const mri of [...this.roster.keys()]) if (!named.has(mri.toLowerCase())) { this.roster.delete(mri); this.sources.delete(mri); }
@@ -1294,6 +1298,7 @@ class RunningCall {
     const precedes = listed || (accepted !== null && Date.now() - accepted > LISTING_MS);
     let taker: RosterChange | null = null;
     for (const change of changes) {
+      if (change.detailsOnly) continue;
       if (change.mri.toLowerCase() === this.caller.mri.toLowerCase()) await this.toldOfSelf(change);
       else if (change.present) {
         this.retired.roster(this.sources.get(change.mri) ?? [], change.sources, screenStreams(this.layout));
@@ -1307,6 +1312,8 @@ class RunningCall {
     }
     if (theirs() !== shared) this.record?.step('their share', shared ? 'over' : 'announced');
     if (this.done) return;
+    const after = company();
+    if (before !== after && this.answered && this.other !== null && this.layout.group) this.engine.lastParticipant?.(!after);
     if (taker !== null && sendingOf(this.engine).screen) {
       // Both told of at once: each side alone comes to the same one.
       const first = this.ownShare.listed && taker.mri.toLowerCase() < this.caller.mri.toLowerCase();
