@@ -597,6 +597,25 @@ mod tests {
     }
 
     #[test]
+    fn separate_window_tracks_only_the_original_remote_presentation() {
+        let mut call = connected(&[("me", true), ("other", false), ("peer", false)]);
+        call.participants[0].screen = true;
+        call.participants[2].camera = true;
+        assert!(!shared_screen_present(&call, "me"));
+        assert!(!shared_screen_present(&call, LOCAL_PREVIEW));
+        assert!(!shared_screen_present(&call, "peer"));
+        call.participants[2].screen = true;
+        assert!(shared_screen_present(&call, "peer"));
+        call.participants[1].screen = true;
+        assert!(!shared_screen_present(&call, "peer"));
+        assert!(shared_screen_present(&call, "other"));
+        call.participants[1].screen = false;
+        assert!(!shared_screen_present(&call, "other"));
+        call.ended = Some(Ended::Left);
+        assert!(!shared_screen_present(&call, "peer"));
+    }
+
+    #[test]
     fn a_video_follows_only_the_selected_track() {
         let mut snapshot = Snapshot {
             participants: vec![Participant { camera: true, ..person("peer", false) }],
