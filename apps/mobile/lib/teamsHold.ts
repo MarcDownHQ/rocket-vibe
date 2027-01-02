@@ -1,6 +1,7 @@
 import type { HoldAction, HoldControl, HoldState } from '@rocket-vibe/provider-api/calls';
 import type { TranslateFn } from '../ui/messages.ts';
 import { callShare } from './callShare.ts';
+import { teamsTransfer, type ShowTransfer } from './teamsTransfer.ts';
 
 type Voice = {
   snapshot(): { room?: string | null; state: string; sharing?: boolean };
@@ -44,13 +45,14 @@ export function holdLabel(t: TranslateFn, state: HoldState, name: string, now: n
   }
 }
 
-export function teamsHold(voice: Voice, id: string, alive: () => boolean, show: ShowHold): HoldControl | undefined {
+export function teamsHold(voice: Voice, id: string, alive: () => boolean, show: ShowHold, showTransfer?: ShowTransfer): HoldControl | undefined {
   if (typeof voice.setCallHeld !== 'function') return undefined;
   const setHeld = voice.setCallHeld.bind(voice);
   const current = () => alive() && voice.snapshot().room === id;
   let listener: ((action: HoldAction) => void) | undefined;
   let latest: HoldState | null = null;
   return {
+    transfer: showTransfer && teamsTransfer(id, current, () => voice.snapshot().state === 'connected', showTransfer),
     listen(action) {
       listener = action;
       return () => { if (listener === action) listener = undefined; };

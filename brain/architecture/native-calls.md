@@ -688,14 +688,17 @@ Built (desktop):
   callbacks and deadlines outside the offer queue and blocks Resume while a
   result is pending. Leave stops the request and its timer. On success or an
   unknown outcome the engine receives the final status before the original
-  call ends.
+  call ends. On Android (DEC-20270102-3e68ba), a build with native hold
+  support binds the controls to the current call. The inline picker uses
+  Teams directory search and keeps the selected name locally for the
+  confirmation and outcome. The result replaces the call retry page.
 - **Desktop transfer controller** (DEC-20270102-04922f). The hold loop exposes
   `TransferAction` and `Snapshot.call_transfer` for a connected pair with
   both links. It checks the peer again before sending and uses the current
   address. A separate push receiver preserves the order of acceptance and
   hang-up even during a stalled media negotiation. Only success or an
-  unknown result retains the target name after teardown. Android and
-  desktop transfer controls still need to be wired.
+  unknown result retains the target name after teardown. The desktop
+  views still need transfer controls.
 - **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
   `localHold` to receive status and connect call actions. The media stop starts
   immediately. A share stop can take up to two seconds to be acknowledged.

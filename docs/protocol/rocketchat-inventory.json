@@ -795,6 +795,7 @@
     "apps/mobile/lib/teamsCallEnd.ts",
     "apps/mobile/lib/teamsHold.ts",
     "apps/mobile/lib/teamsRings.ts",
+    "apps/mobile/lib/teamsTransfer.ts",
     "apps/mobile/lib/testStore.ts",
     "apps/mobile/lib/threadInbox.ts",
     "apps/mobile/lib/typing.ts",
@@ -977,6 +978,7 @@
     "apps/mobile/ui/tappableText.tsx",
     "apps/mobile/ui/teamsCredentials.ts",
     "apps/mobile/ui/teamsRings.ts",
+    "apps/mobile/ui/teamsTransfer.tsx",
     "apps/mobile/ui/temporaryFiles.ts",
     "apps/mobile/ui/textFileCard.tsx",
     "apps/mobile/ui/theme.ts",
@@ -6172,37 +6174,37 @@
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3333,
+      "line": 3344,
       "kind": "endpoint",
       "surface": "e2e.title"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3334,
+      "line": 3345,
       "kind": "endpoint",
       "surface": "e2e.explanation"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3336,
+      "line": 3347,
       "kind": "endpoint",
       "surface": "e2e.field"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3337,
+      "line": 3348,
       "kind": "endpoint",
       "surface": "e2e.unlock"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3338,
+      "line": 3349,
       "kind": "endpoint",
       "surface": "e2e.wrongPassword"
     },
     {
       "file": "apps/mobile/ui/messages.ts",
-      "line": 3339,
+      "line": 3350,
       "kind": "endpoint",
       "surface": "e2e.genericError"
     },

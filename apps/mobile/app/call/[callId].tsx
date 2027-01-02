@@ -20,6 +20,8 @@ import { leftHere, type CallProgress, type ExternalCallEngine, type PcmCallEngin
 import { answerableNative, answerNative, callContext, callGone, callOver, callPersonName, callRoom, callSends, carriesPcm, carryNative, finishConference, joinConference, joinsInRoomNative, nativeChime, nativeJitsi, nativeMattermost, placeNative, signalledHere, startConference } from '../../lib/call.ts';
 import { teamsCallEnd, teamsRequestFailure, teamsRetryTarget } from '../../lib/teamsCallEnd.ts';
 import { holdActions, holdButton, holdLabel, teamsHold, type CallHold, type ShowHold } from '../../lib/teamsHold.ts';
+import { transferResult, type CallTransfer, type SearchPeople, type ShowTransfer } from '../../lib/teamsTransfer.ts';
+import { TransferPanel, TransferResult } from '../../ui/teamsTransfer.tsx';
 import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
 import { callShare } from '../../lib/callShare.ts';
@@ -32,6 +34,7 @@ import { HoldMusic, holdMusic } from '../../lib/holdMusic.ts';
 import { holdMusicOn, subscribeHoldMusic } from '../../ui/holdMusicSetting.ts';
 import { TILE_GAP, arrangeTiles } from '../../lib/voiceGrid.ts';
 import { useT } from '../../ui/i18n.ts';
+import { foldAccount } from '../../ui/homeSections.ts';
 import type { TranslateFn as T } from '../../ui/messages.ts';
 import { ControlButton, ScreenStage, SharingBanner, VoiceTile, type VoiceCard } from '../../ui/voice.tsx';
 import { Slider } from '../../ui/slider.tsx';
@@ -143,7 +146,7 @@ export default function CallScreen() {
   return (
     <Call key={`${current}#${callId}#${rid ?? ''}#${adhesion ?? ''}#${incoming ?? ''}#${start}`}
       c={c} client={state.client} placing={start} incoming={incoming} callId={callId} rid={rid}
-      membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} />
+      membership={adhesion} title={title ?? t('call.videoCall')} me={state.session.username} self={state.session.userId} />
   );
 }
 
@@ -157,6 +160,7 @@ type CallProps = {
   membership?:string;
   title: string;
   me: string;
+  self: string;
 };
 
 function Call(props: CallProps) {
@@ -168,7 +172,7 @@ function Call(props: CallProps) {
   return <CallView key={attempt.number} {...props} {...attempt.target} repeat={repeat} />;
 }
 
-function CallView({ c, client, callId, incoming, rid, membership, title, me, placing, repeat }: CallProps & {
+function CallView({ c, client, callId, incoming, rid, membership, title, me, self, placing, repeat }: CallProps & {
   repeat: (room: string, title: string, switched: boolean) => void;
 }) {
   const sync = useSync();
@@ -183,6 +187,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
   const [aloneIn, setAloneIn] = useState<string | null>(null);
   const [held, setHeld] = useState<RemoteHold | null>(null);
   const [localHold, setLocalHold] = useState<CallHold | null>(null);
+  const [transfer, setTransfer] = useState<CallTransfer | null>(null);
   const [native, setNative] = useState(false);
   const [replacement, setReplacement] = useState<{ id: string; title: string; room: string } | null>(null);
   const activeId = replacement?.id ?? callId;
@@ -293,7 +298,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
         setProgress(null);
         const engine: ExternalCallEngine = {
           progress: (status) => { if (call.alive) setProgress(status); },
-          ...externalRoster(voice, call, callId, t, setAloneIn, setHeld, setLocalHold),
+          ...externalRoster(voice, call, callId, t, setAloneIn, setHeld, setLocalHold, setTransfer),
           start: async (identity, options) => {
             offered = new Promise((resolve) => {
               const sub = voice.addListener('localOffer', ({ sdp }) => resolve(sdp));
@@ -386,7 +391,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       try {
         await requestMicrophone();
         if (incoming && (!call.alive || !answering || !teamsRings.take(incoming, answering, room))) return 'over';
-        const engine = answeringEngine(voice, call, callId, title, t, setAloneIn, setHeld, setLocalHold);
+        const engine = answeringEngine(voice, call, callId, title, t, setAloneIn, setHeld, setLocalHold, setTransfer);
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
         if (leftHere(failure)) throw failure;
@@ -490,7 +495,9 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
     ? teamsCallEnd(failureReason ?? current?.reason, retryRoom, join || (!!retryRoom && joinsInRoomNative(client, retryRoom)))
     : null;
   const again = result?.retry;
-  const finishLabel = result || over ? t('common.close')
+  const activeTransfer = transfer?.id === activeId ? transfer : null;
+  const outcome = transferResult(t, activeTransfer);
+  const finishLabel = outcome || result || over ? t('common.close')
     : client.kind === 'teams' && (!current || current.state === 'connecting') ? t('common.cancel') : null;
   useEffect(() => {
     const voice = VoiceNative;
@@ -502,7 +509,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       const release = callLink.hold();
       const name = ring.callerName || t('call.videoCall');
       try {
-        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, t, setAloneIn, setHeld, setLocalHold, activeId)));
+        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, t, setAloneIn, setHeld, setLocalHold, setTransfer, activeId)));
         if (!next.alive) return;
         outgoing.current = false;
         setProgress(null);
@@ -545,7 +552,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
         <Text style={[styles.title, { color: c.text }]} numberOfLines={1}>
           {replacement?.title ?? title}
         </Text>
-        {native && room !== null && (
+        {native && !outcome && room !== null && (
           <Pressable
             onPress={() => router.push({ pathname: '/room/[rid]', params: { rid: room } })}
             hitSlop={8}
@@ -571,12 +578,17 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
         </Pressable>
       </View>
 
-      {result ? (
+      {outcome ? (
+        <TransferResult c={c} message={outcome} close={finish} />
+      ) : result ? (
         <EndedCall c={c} reason={result.reason} onClose={finish}
           retry={again && { label: t(again.label), run: () => repeat(again.room, replacement?.title ?? title, !!replacement) }}
           link={replacement ? null : teamsLink} />
       ) : native ? (
         <NativeCall key={activeId} c={c} client={client} progress={progress} lastParticipant={aloneIn === activeId} heldBy={held?.id === activeId ? held.name : null}
+          transfer={current?.room === activeId ? activeTransfer : null} self={self}
+          search={sync.phase === 'ready' && client.kind === 'teams' && sync.account === foldAccount(client.baseUrl, self)
+            ? sync.provider.searchPeople : undefined}
           hold={localHold?.id === activeId && current?.room === activeId ? localHold : null} title={replacement?.title ?? title} snapshot={current} onClose={finish} />
       ) : over ? (
         <EndedCall c={c} reason="cancelled" onClose={finish} />
@@ -711,10 +723,10 @@ type RemoteHold = { id: string; name: string };
 type SetHeld = (held: RemoteHold | null) => void;
 
 function externalRoster(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, t: T,
-  setAloneIn: (id: string | null) => void, setHeld: SetHeld, showHold: ShowHold): Pick<ExternalCallEngine, 'roster' | 'lastParticipant' | 'remoteHold' | 'localHold' | 'ended'> {
+  setAloneIn: (id: string | null) => void, setHeld: SetHeld, showHold: ShowHold, showTransfer: ShowTransfer): Pick<ExternalCallEngine, 'roster' | 'lastParticipant' | 'remoteHold' | 'localHold' | 'ended'> {
   const current = () => call.alive && voice.snapshot().room === callId;
   return {
-    localHold: Platform.OS === 'android' ? teamsHold(voice, callId, () => call.alive, showHold) : undefined,
+    localHold: Platform.OS === 'android' ? teamsHold(voice, callId, () => call.alive, showHold, showTransfer) : undefined,
     ended: async (reason) => { if (current()) await voice.remoteEnded(reason); },
     lastParticipant: (alone) => { if (current()) setAloneIn(alone ? callId : null); },
     remoteHold: (name) => { if (current()) setHeld(name === null ? null : { id: callId, name }); },
@@ -725,14 +737,14 @@ function externalRoster(voice: NonNullable<typeof VoiceNative>, call: CallAttemp
 }
 
 function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, t: T,
-  setAloneIn: (id: string | null) => void, setHeld: SetHeld, showHold: ShowHold, replacing?: string): ExternalCallEngine {
+  setAloneIn: (id: string | null) => void, setHeld: SetHeld, showHold: ShowHold, showTransfer: ShowTransfer, replacing?: string): ExternalCallEngine {
   return {
     start: async (identity, options) => {
       const media = { ...externalMedia(options), replacing };
       if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, media), replacing)) throw new Error('voice_unavailable');
       vetShares(voice, callId);
     },
-    ...externalRoster(voice, call, callId, t, setAloneIn, setHeld, showHold),
+    ...externalRoster(voice, call, callId, t, setAloneIn, setHeld, showHold, showTransfer),
     offer: () => Promise.reject(new Error('answering')),
     answer: (sdp) => voice.remoteAnswer(sdp),
     answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
@@ -817,7 +829,8 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
  * screen only where the provider takes them. A lost call shows "Reconnecting…"
  * while the engine joins again; one that ends stays on screen with the reason.
  */
-function NativeCall({ c, client, progress, lastParticipant, heldBy, hold, title, snapshot, onClose }: {
+function NativeCall({ c, client, progress, lastParticipant, heldBy, hold, transfer, self, search, title, snapshot, onClose }: {
+  transfer: CallTransfer | null; self: string; search?: SearchPeople;
   hold: CallHold | null; title: string; heldBy: string | null; lastParticipant: boolean; progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
   // A provider that gives only ids (a Slack huddle): each name read once.
   const [volume, setVolume] = useState(1);
@@ -862,6 +875,13 @@ function NativeCall({ c, client, progress, lastParticipant, heldBy, hold, title,
     );
   }
   if (snapshot.state === 'disconnected') return <EndedCall c={c} reason={snapshot.reason} onClose={onClose} />;
+  if (transfer && transfer.state.phase !== 'available') {
+    const peer = snapshot.participants.find(p => p.identity === transfer.state.peer)?.name || names[transfer.state.peer] || title;
+    return (
+      <TransferPanel key={transfer.state.peer} c={c} transfer={transfer} peer={peer} self={self} search={search}
+        connected={snapshot.state === 'connected'} resume={() => hold?.press('resume')} />
+    );
+  }
   const muted = snapshot.microphone === false || snapshot.deafened === true;
   const cards: VoiceCard[] = snapshot.participants.map((p) => ({
     uid: p.identity, name: p.local ? t('voice.you') : (p.name || names[p.identity] || p.identity), speaking: p.speaking, muted: p.muted,
@@ -931,6 +951,12 @@ function NativeCall({ c, client, progress, lastParticipant, heldBy, hold, title,
       </View>
       {hold && actions.length > 0 && (
         <View style={styles.holdActions}>
+          {transfer && search && snapshot.state === 'connected' && (
+            <Pressable accessibilityRole="button" onPress={transfer.choose}
+              android_ripple={{ color: c.ripple }} style={[styles.holdButton, { backgroundColor: c.card }]}>
+              <Text style={[styles.controlText, { color: c.cyan }]}>{t('call.transfer')}</Text>
+            </Pressable>
+          )}
           {actions.map(action => (
             <Pressable key={action} accessibilityRole="button" onPress={() => hold.press(action)}
               android_ripple={{ color: c.ripple }} style={[styles.holdButton, { backgroundColor: c.card }]}>

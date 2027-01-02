@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- Transfer a one-to-one Teams call to a colleague on Android when Teams offers it. Check both names before confirming. If the transfer fails, retry or resume the held call.
 - On Android, choose Hold in a one-to-one Teams call when available. Resume keeps your mute and camera choices. Start a new screen share if needed. If Hold fails, the other person cannot hear you until you return to the call.
 - When someone puts you on hold in a one-to-one Teams call, the call shows who did it and stops your screen share. Choose Share again after you resume. In a meeting, a participant on hold is marked in the list and your share continues.
 
