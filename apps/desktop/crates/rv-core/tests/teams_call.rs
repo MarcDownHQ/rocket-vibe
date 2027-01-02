@@ -13,7 +13,7 @@ use rv_core::store::Store;
 use rv_core::teams::auth::{Endpoints, Routes, TeamsAccount, Tokens};
 use rv_core::teams::sync::TeamsSync;
 use rv_core::teams_call::{Joining, Line, Step, join, pick_up, ring};
-use rv_core::voice::{ConnectionState, Ended, Share, Snapshot, VoiceController};
+use rv_core::voice::{ConnectionState, Ended, HoldAction, HoldPhase, Share, Snapshot, VoiceController};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -1188,6 +1188,204 @@ async fn a_hold_ends_the_share_which_only_a_second_press_starts_again() {
     assert!(!call.voice.snapshot().local().unwrap().screen, "nothing is captured");
     call.shared(&placed, 3).await;
     assert_eq!(call.voice.snapshot().share_notice(), None);
+}
+
+fn hold_service(request: &Request) -> Response {
+    match request.path() {
+        "/placed/hold" | "/moved/hold" => {
+            let accepted = json!({"holdResponse": {"links": {"resume": format!("{HOST}/placed/resume")}}});
+            respond(200, &accepted.to_string())
+        }
+        _ => service(request),
+    }
+}
+
+impl Call {
+    fn hold_link(&self, from: &Value, leg: &str) {
+        let links = json!({"hold": format!("{HOST}/{leg}/hold")});
+        self.push(from, "call/mediaAcknowledgement", json!({"mediaAcknowledgement": {"links": links}}));
+    }
+
+    async fn phase(&self, phase: HoldPhase) -> Snapshot {
+        self.until(|s| s.call_hold.is_some_and(|hold| hold.phase == phase)).await
+    }
+
+    async fn hold(&self, placed: &Value) {
+        self.hold_link(placed, "placed");
+        assert!(self.phase(HoldPhase::Live).await.call_hold.unwrap().can_hold);
+        self.voice.hold_action(HoldAction::Hold);
+    }
+}
+
+#[tokio::test]
+async fn local_hold_needs_a_connected_pair_with_a_hold_link() {
+    let call = Call::placed().await;
+    let placed = callback(&call.asked("/api/v2/epconv", 1).await);
+    call.hold_link(&placed, "placed");
+    call.roster(&placed, json!({BOB: member("Bob", false)}));
+    let ringing = call.until(|s| s.participants.iter().any(|p| p.identity == BOB)).await;
+    assert!(ringing.call_hold.is_none());
+    call.pick_up(&placed, "placed").await;
+    call.phase(HoldPhase::Live).await;
+    call.roster(&placed, json!({BOB: member("Bob", false), CARL: member("Carl", false)}));
+    call.until(|s| s.call_hold.is_none()).await;
+    call.voice.disconnect().await;
+
+    let (call, joined) = Call::hosted(false).await;
+    call.hold_link(&joined, "placed");
+    call.roster(&joined, json!({BOB: member("Bob", false)}));
+    let meeting = call.until(|s| s.participants.iter().any(|p| p.identity == BOB)).await;
+    assert!(meeting.call_hold.is_none());
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn local_hold_stops_sharing_before_using_the_latest_leg_and_only_resumes_once() {
+    let (call, placed) = Call::unlisted(|request| {
+        let mut response = hold_service(request);
+        if request.path() == "/moved/hold" {
+            response.delay = Duration::from_secs(1);
+        }
+        response
+    })
+    .await;
+    call.shared(&placed, 1).await;
+    assert!(call.voice.snapshot().call_hold.is_none());
+    call.hold(&placed).await;
+    let stop = call.asked("/placed/offer", 2).await;
+    assert!(!says_sharing(&stop));
+    assert!(call.never_asked("/placed/hold"));
+    let quiet = call.phase(HoldPhase::Holding).await;
+    assert!(quiet.local_hold && quiet.call_hold.unwrap().share_ended);
+    assert_eq!(quiet.share(), Share::Off);
+    call.hold_link(&placed, "moved");
+    call.takes_offer(&placed, 2).await;
+    let hold = call.asked("/moved/hold", 1).await;
+    assert_eq!(hold["hold"]["holdType"], "musicOnHold");
+    call.voice.hold_action(HoldAction::Hold);
+    call.voice.hold_action(HoldAction::Resume);
+    call.voice.hold_action(HoldAction::Resume);
+    call.offered(&placed, ANSWER, "during-hold");
+    assert!(!says_sharing(&call.asked("/placed/during-hold", 1).await));
+    assert!(call.never_asked("/placed/resume"));
+    call.voice.set_microphone(false).await;
+    call.asked("/placed/resume", 1).await;
+    let live = call.phase(HoldPhase::Live).await;
+    assert!(!live.local_hold && !live.microphone && !live.sharing);
+    assert!(call.never_asked("/placed/hold"));
+    assert_eq!(call.asks_for("/moved/hold"), 1);
+    assert_eq!(call.asks_for("/placed/resume"), 1);
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn local_hold_silences_during_a_stalled_offer_and_does_not_hold_up_hangup() {
+    let (call, placed) = Call::unlisted(|request| {
+        let mut response = hold_service(request);
+        if matches!(request.path(), "/placed/offer" | "/placed/hold") {
+            response.delay = Duration::from_secs(8);
+        }
+        response
+    })
+    .await;
+    call.hold_link(&placed, "placed");
+    call.phase(HoldPhase::Live).await;
+    call.shares("window:7").await;
+    call.asked("/placed/offer", 1).await;
+    call.voice.hold_action(HoldAction::Hold);
+    tokio::time::timeout(Duration::from_secs(1), call.until(|s| s.local_hold && !s.sharing)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), call.asked("/placed/hold", 1)).await.unwrap();
+    call.push(&placed, "call/end", json!({"callEnd": {"code": 0}}));
+    let over = tokio::time::timeout(Duration::from_secs(1), call.until(|s| s.ended.is_some())).await.unwrap();
+    assert_eq!(over.ended, Some(Ended::from_reason("remote_ended")));
+    assert!(over.call_hold.is_none());
+}
+
+#[tokio::test]
+async fn local_hold_refusals_keep_media_closed_until_back_or_a_successful_resume() {
+    let holds = AtomicUsize::new(0);
+    let resumes = AtomicUsize::new(0);
+    let (call, placed) = Call::unlisted(move |request| match request.path() {
+        "/placed/hold" if holds.fetch_add(1, Ordering::SeqCst) < 2 => respond(400, ""),
+        "/placed/resume" if resumes.fetch_add(1, Ordering::SeqCst) == 0 => respond(400, ""),
+        _ => hold_service(request),
+    })
+    .await;
+    call.shares("screen:waiting").await;
+    call.hold(&placed).await;
+    assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
+    call.voice.hold_action(HoldAction::Back);
+    assert!(!call.phase(HoldPhase::Live).await.local_hold);
+    call.voice.screens().await.unwrap();
+    call.voice.hold_action(HoldAction::Hold);
+    assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
+    call.voice.hold_action(HoldAction::Hold);
+    let held = call.phase(HoldPhase::Held).await;
+    assert_eq!(held.call_controls(), (false, false));
+    assert!(held.local_hold && held.call_hold.unwrap().since.is_some());
+    call.voice.hold_action(HoldAction::Resume);
+    let failed = call.phase(HoldPhase::ResumeFailed).await;
+    assert!(failed.local_hold);
+    assert_eq!(failed.call_hold.unwrap().since, held.call_hold.unwrap().since);
+    call.voice.hold_action(HoldAction::Resume);
+    assert!(!call.phase(HoldPhase::Live).await.local_hold);
+    assert_eq!(call.asks_for("/placed/resume"), 2);
+    assert!(call.never_asked("/placed/offer"));
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn local_hold_hides_mirrored_evidence_and_new_bots_but_keeps_an_existing_recorder() {
+    let (call, placed) = Call::unlisted(hold_service).await;
+    call.roster(&placed, json!({"28:recorder": member("Recorder", false)}));
+    call.until(|s| s.participants.iter().any(|p| p.identity == "28:recorder")).await;
+    call.hold(&placed).await;
+    call.phase(HoldPhase::Held).await;
+    call.roster(
+        &placed,
+        json!({BOB: {"endpoints": {"a": device_audio("inactive")}},
+        "28:music": member("Music", false), "28:recorder": member("Recorder", false)}),
+    );
+    let quiet = call.until(|s| s.participants.iter().any(|p| p.identity == BOB)).await;
+    assert!(quiet.remote_hold.is_none());
+    assert!(quiet.participants.iter().all(|p| p.identity != "28:music"));
+    assert!(quiet.participants.iter().any(|p| p.identity == "28:recorder"));
+    call.voice.hold_action(HoldAction::Resume);
+    assert!(call.phase(HoldPhase::Live).await.remote_hold.is_none());
+    call.until(|s| s.remote_hold.is_some()).await;
+    call.roster(&placed, json!({BOB: {"endpoints": {"a": device_audio("sendrecv")}}}));
+    call.until(|s| s.remote_hold.is_none()).await;
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn local_hold_does_not_reuse_the_resume_address_of_a_replaced_call() {
+    let (call, placed) = Call::unlisted(hold_service).await;
+    call.hold(&placed).await;
+    call.phase(HoldPhase::Held).await;
+    call.push(&placed, "call/replacement", replacement("attach"));
+    call.asked("/merged/state", 1).await;
+    assert!(call.phase(HoldPhase::Replaced).await.local_hold);
+    call.voice.hold_action(HoldAction::Resume);
+    call.voice.hold_action(HoldAction::Back);
+    call.until(|s| !s.local_hold).await;
+    assert!(call.never_asked("/placed/resume"));
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn a_gone_resume_address_ends_the_call() {
+    let (call, placed) = Call::unlisted(|request| match request.path() {
+        "/placed/resume" => respond(410, ""),
+        _ => hold_service(request),
+    })
+    .await;
+    call.hold(&placed).await;
+    call.phase(HoldPhase::Held).await;
+    call.voice.hold_action(HoldAction::Resume);
+    let over = call.until(|s| s.ended.is_some()).await;
+    assert_eq!(over.ended, Some(Ended::from_reason("remote_ended")));
+    assert!(over.call_hold.is_none());
 }
 
 fn device_audio(direction: &str) -> Value {

@@ -681,8 +681,15 @@ Built (desktop):
   retains remote hold evidence and shows it only if it persists two seconds
   after resume. In a one-to-one call it excludes newly appearing bot IDs
   (`28:`) during this interval from the participant list until they leave.
-  This assumes those bots provide hold music. The native controls and desktop
-  controller still need connecting. No app exposes a local Hold button yet.
+  This assumes those bots provide hold music.
+- **Desktop hold controller** (DEC-20270102-a9ca22). The desktop call loop accepts
+  Hold, Resume and Back through the voice controller. A separate task handles
+  the request while signalling processes offers and hang-up. It waits for the
+  sidecar to confirm silence and gives a share stop up to two seconds from the
+  press before using the latest Hold link. A failed sidecar acknowledgement
+  ends the call. A refused Hold or Resume leaves media closed. The desktop
+  controller follows the same peer, bot and replacement rules as TypeScript.
+  No app exposes a local Hold button yet.
 - **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
   inactive audio on every device of the remote person as a hold. Any active audio
   stream clears it. Missing directions, mute and bot updates give no evidence of a hold.

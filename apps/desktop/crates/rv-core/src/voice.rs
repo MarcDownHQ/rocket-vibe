@@ -255,6 +255,32 @@ impl Ended {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldAction {
+    Hold,
+    Resume,
+    Back,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldPhase {
+    Live,
+    Holding,
+    Held,
+    Resuming,
+    HoldFailed,
+    ResumeFailed,
+    Replaced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallHold {
+    pub phase: HoldPhase,
+    pub since: Option<std::time::Instant>,
+    pub share_ended: bool,
+    pub can_hold: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     /// The native room whose session this is; None when not connected.
@@ -286,6 +312,7 @@ pub struct Snapshot {
     pub last_participant: bool,
     pub remote_hold: Option<String>,
     pub local_hold: bool,
+    pub call_hold: Option<CallHold>,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -313,6 +340,7 @@ impl Default for Snapshot {
             last_participant: false,
             remote_hold: None,
             local_hold: false,
+            call_hold: None,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -470,6 +498,7 @@ impl Snapshot {
         self.last_participant = false;
         self.remote_hold = None;
         self.local_hold = false;
+        self.call_hold = None;
         self.ended = Some(ended);
     }
 }
@@ -482,6 +511,8 @@ struct Shared {
     share_call: bool,
     share_id: u64,
     hold_request: u64,
+    peer_hold: Option<String>,
+    hide_peer_hold: bool,
     hold_ack: Option<oneshot::Sender<()>>,
     /// Whether a share counts only once the call's provider took it.
     external_call: bool,
@@ -568,6 +599,7 @@ struct Inner {
     args: Vec<String>,
     shared: Mutex<Shared>,
     changes: broadcast::Sender<()>,
+    hold_actions: broadcast::Sender<HoldAction>,
     process: tokio::sync::Mutex<Option<Sidecar>>,
     generation: AtomicU64,
     key_refresh: Duration,
@@ -778,6 +810,8 @@ impl VoiceController {
                     share_call: false,
                     share_id: 0,
                     hold_request: 0,
+                    peer_hold: None,
+                    hide_peer_hold: false,
                     hold_ack: None,
                     external_call: false,
                     screen_sound: None,
@@ -787,6 +821,7 @@ impl VoiceController {
                     listening: Listening::default(),
                 }),
                 changes,
+                hold_actions: broadcast::channel(16).0,
                 process: tokio::sync::Mutex::new(None),
                 generation: AtomicU64::new(0),
                 key_refresh: KEY_REFRESH,
@@ -844,8 +879,47 @@ impl VoiceController {
         self.inner.update(|s| s.snapshot.call_progress = progress);
     }
 
-    pub(crate) fn remote_hold(&self, label: Option<String>) {
-        self.inner.update(|s| s.snapshot.remote_hold = label);
+    pub fn hold_action(&self, action: HoldAction) {
+        let Some(status) = self.snapshot().call_hold else { return };
+        let allowed = match action {
+            HoldAction::Hold => status.can_hold,
+            HoldAction::Resume => {
+                matches!(status.phase, HoldPhase::Holding | HoldPhase::Held | HoldPhase::ResumeFailed)
+            }
+            HoldAction::Back => matches!(status.phase, HoldPhase::HoldFailed | HoldPhase::Replaced),
+        };
+        if allowed {
+            let _ = self.inner.hold_actions.send(action);
+        }
+    }
+
+    pub(crate) fn hold_actions(&self) -> broadcast::Receiver<HoldAction> {
+        self.inner.hold_actions.subscribe()
+    }
+
+    pub(crate) fn hold_status(&self, status: Option<CallHold>, hide_peer: bool) -> bool {
+        self.inner.update(|s| {
+            if s.snapshot.ended.is_some() {
+                return false;
+            }
+            s.snapshot.call_hold = status;
+            let reveal = s.hide_peer_hold && !hide_peer && s.peer_hold.is_some();
+            s.hide_peer_hold = hide_peer;
+            s.snapshot.remote_hold = if hide_peer { None } else { s.peer_hold.clone() };
+            reveal
+        })
+    }
+
+    pub(crate) fn hiding_peer_hold(&self) -> bool {
+        self.inner.shared.lock().unwrap().hide_peer_hold
+    }
+
+    pub(crate) fn remote_hold(&self, label: Option<String>) -> bool {
+        self.inner.update(|s| {
+            s.peer_hold = label;
+            s.snapshot.remote_hold = if s.hide_peer_hold { None } else { s.peer_hold.clone() };
+            s.snapshot.remote_hold.is_some()
+        })
     }
 
     pub(crate) fn last_participant(&self, alone: bool) {
@@ -1145,6 +1219,8 @@ impl VoiceController {
         let token = video_token();
         let (sound, requested) = tokio::sync::watch::channel(false);
         let commands = self.inner.update(|s| {
+            s.peer_hold = None;
+            s.hide_peer_hold = false;
             s.external_call = matches!(connect, Command::ConnectExternal { .. });
             s.screen_sound = s.external_call.then_some(sound);
             s.listed.clear();

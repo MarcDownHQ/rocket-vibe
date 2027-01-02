@@ -260,8 +260,11 @@ fn main() {
                 }
                 if held {
                     waiting = false;
-                    me.screen = false;
+                    let sharing = std::mem::take(&mut me.screen);
                     publish(&me, &peer, &listed);
+                    if sharing && !up_front {
+                        offers.change();
+                    }
                 }
                 emit(Event::CallHeld { request });
             }
