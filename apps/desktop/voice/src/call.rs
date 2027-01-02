@@ -1846,16 +1846,9 @@ impl Videos {
             }
             self.watched.clear();
             self.screen = None;
-            if self.camera.is_some() {
-                // Keep the negotiated sender across fresh connections without retaining the camera.
-                self.camera = Some(Local {
-                    capture: Capture::idle_camera(),
-                    chosen: None,
-                    sound: false,
-                    ready: true,
-                    track: None,
-                    attached: false,
-                });
+            if let Some(camera) = &self.camera {
+                // A new idle source can queue black frames for the next resume.
+                camera.capture.stop();
             }
         } else {
             if self.camera.take().is_some() {
@@ -1899,7 +1892,9 @@ impl Videos {
     fn news(&mut self, news: Internal) {
         match news {
             Internal::CameraReady => {
-                if let Some(local) = &mut self.camera {
+                if let Some(local) = &mut self.camera
+                    && local.capture.size() != (0, 0)
+                {
                     local.ready = true;
                 }
             }
@@ -2521,6 +2516,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hold_keeps_the_stopped_camera_source_until_a_fresh_capture_is_ready() {
+        let (internal, mut news) = mpsc::unbounded_channel();
+        let mut videos = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
+        videos.want(Source::Camera, true, None, None);
+        for _ in 0..2 {
+            let ready = tokio::time::timeout(Duration::from_secs(2), news.recv()).await.unwrap().unwrap();
+            assert!(matches!(ready, Internal::CameraReady));
+            assert_eq!(videos.camera.as_ref().unwrap().capture.size(), (640, 480));
+            videos.news(ready);
+            videos.set_held(true);
+            assert_eq!(videos.camera.as_ref().unwrap().capture.size(), (640, 480), "no idle replacement");
+            videos.drop_media();
+            videos.set_held(false);
+            assert!(!videos.camera.as_ref().unwrap().ready, "resume waits for a new picture");
+        }
+    }
+
+    #[tokio::test]
     async fn a_call_with_video_up_front_offers_its_sections_once_and_swaps_their_tracks() {
         let session = External::new("me".into(), false, true, None, 1, true, Vec::new());
         assert!(session.video_up_front());
@@ -2530,7 +2543,7 @@ mod tests {
         );
         let factory = PeerConnectionFactory::default();
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (internal, _news) = mpsc::unbounded_channel();
+        let (internal, mut news) = mpsc::unbounded_channel();
         let mut videos = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
         let mut call = Call::new(audio::Mix::new());
         let pc = open(&factory, Vec::new(), false, tx).unwrap();
@@ -2547,7 +2560,7 @@ mod tests {
 
         let pc = call.pc.as_ref().unwrap();
         videos.want(Source::Camera, true, None, None);
-        videos.news(Internal::CameraReady);
+        videos.news(tokio::time::timeout(Duration::from_secs(2), news.recv()).await.unwrap().unwrap());
         videos.attach(pc, &factory, &session);
         assert_eq!(videos.sending(), LocalVideo { camera: true, screen: false });
         let on = offer(pc, true).await.unwrap();

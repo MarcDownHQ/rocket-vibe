@@ -286,13 +286,8 @@ pub struct Capture {
 }
 
 impl Capture {
-    pub fn idle_camera() -> Self {
-        Self {
-            stop: Arc::default(),
-            source: NativeVideoSource::new(VideoResolution { width: 1280, height: 720 }, false),
-            tap: Tap::default(),
-            size: Arc::default(),
-        }
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 
     /// The last picture's width and height.
@@ -309,7 +304,7 @@ impl Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
+        self.stop();
     }
 }
 
@@ -351,8 +346,14 @@ impl Sink {
         {
             self.tapped = Some(Instant::now());
         }
-        self.size.store(u64::from(buffer.width()) << 32 | u64::from(buffer.height()), Ordering::Relaxed);
+        let size = u64::from(buffer.width()) << 32 | u64::from(buffer.height());
         self.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, buffer));
+        if self.size.swap(size, Ordering::Relaxed) == 0 && !self.stopped() {
+            let _ = self.internal.send(match self.kind {
+                Source::Camera => Internal::CameraReady,
+                Source::Screen => Internal::ScreenReady,
+            });
+        }
     }
     fn fail(&self, code: &'static str) {
         if !self.stopped() {
@@ -609,7 +610,6 @@ fn text_page(width: u32, height: u32, dark: bool) -> I420Buffer {
 
 fn pattern(mut sink: Sink, chosen: Option<&str>) {
     let camera = sink.kind == Source::Camera;
-    let _ = sink.internal.send(if camera { Internal::CameraReady } else { Internal::ScreenReady });
     let started = Instant::now();
     let mut page = None;
     let mut tick = 0usize;
@@ -703,10 +703,7 @@ fn relay(mut sink: Sink, mut grab: impl FnMut() -> Option<Captured>, picking: bo
         let began = Instant::now();
         match grab() {
             Some(Ok((pixels, stride, width, height))) if width >= 2 && height >= 2 => {
-                if !started {
-                    started = true;
-                    let _ = sink.internal.send(Internal::ScreenReady);
-                }
+                started = true;
                 last = began;
                 let fit = sink.fit;
                 sink.push(to_i420(&pixels, stride, width, height, true, fit));
@@ -763,7 +760,6 @@ mod camera {
         if camera.open_stream().is_err() {
             return sink.fail("camera_unavailable");
         }
-        let mut ready = false;
         while !sink.stopped() {
             let Ok(frame) = camera.frame() else {
                 let _ = camera.stop_stream();
@@ -782,10 +778,6 @@ mod camera {
             let (width, height) = (resolution.width(), resolution.height());
             if rgba.len() < (width * height * 4) as usize {
                 continue;
-            }
-            if !ready {
-                ready = true;
-                let _ = sink.internal.send(Internal::CameraReady);
             }
             sink.push(to_i420(&rgba, width * 4, width, height, false, PUBLISH_FIT));
         }
