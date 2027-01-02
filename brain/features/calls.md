@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+When sharing a whole display, **Minimize the call window when sharing starts** is checked by default. Uncheck it to keep the controls in view. Choosing a specific window leaves the call window alone. Where the system chooses the source (Wayland), the option starts unchecked and applies before the system picker opens. Each new share starts with the default. The call stays connected. This is a request to the desktop window manager. The call can still appear during the transition, if minimization is ignored or if you restore it. Share a specific window to limit capture (DEC-20270102-faf139).
+
 A red outline in the call marks your own live Teams screen preview, including full screen. It appears once Teams accepts and capture produces a picture. It disappears while reconnecting and when sharing ends. On mobile it follows the preview into the small card beside another presentation. Indicators on the actual desktop or other apps remain under system control (DEC-20270102-46ff94).
 
 On desktop, choose **Open shared screen in a new window** beside the full-screen button on someone else's presentation. Move or resize the window, zoom in or drag the picture while keeping the call controls in the original window. The same button brings the viewer back to the front. Escape or closing the viewer leaves the call running. The viewer closes when the presentation stops, someone takes over or the call ends (DEC-20270101-d7b863).

@@ -2364,6 +2364,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.voicemail", "Messagerie vocale", "Voicemail"),
     ("call.share_window", "Ouvrir le partage dans une autre fenêtre", "Open shared screen in a new window"),
     ("call.shared_screen", "Écran partagé", "Shared screen"),
+    (
+        "call.minimize_share",
+        "Réduire la fenêtre d’appel au démarrage du partage",
+        "Minimize the call window when sharing starts",
+    ),
     ("call.take_over", "Prendre la main ?", "Take over presenting?"),
     (
         "call.replace_screen",

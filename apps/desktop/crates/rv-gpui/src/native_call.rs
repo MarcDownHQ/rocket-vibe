@@ -196,6 +196,7 @@ struct CallView {
     popups: Entity<PopupLayer>,
     /// What to share, being chosen.
     picker: Option<DialogId>,
+    share_window: Rc<rv_desktop::voice::ShareWindow>,
     _following: Task<()>,
 }
 
@@ -253,6 +254,7 @@ impl CallView {
             pane_shown: false,
             popups: PopupLayer::new(window, cx),
             picker: None,
+            share_window: Rc::default(),
             _following: following,
         }
     }
@@ -309,6 +311,9 @@ impl CallView {
             self.chat = self.teams.as_ref().and_then(WindowCall::chat);
         }
         let snapshot = self.voice.snapshot();
+        if self.share_window.restore(&snapshot) {
+            window.activate_window();
+        }
         let connected = snapshot.state == ConnectionState::Connected;
         let answered = self.wait_for_peer && snapshot.participants.iter().any(|p| !p.local);
         if answered || snapshot.ended.is_some() || Instant::now() >= self.ringing_until {
@@ -351,23 +356,31 @@ impl CallView {
             }
             Control::Screen => {
                 let voice = self.voice.clone();
-                let share = move |source: Option<String>, quality: ScreenQuality, window: &mut Window, cx: &mut App| {
-                    let voice = voice.clone();
-                    let Some(presenter) = voice.screen_presenter() else {
-                        ui::fire(async move { voice.start_screen_share(source, Some(quality)).await });
-                        return;
+                let share_window = self.share_window.clone();
+                let share = move |source: Option<String>,
+                                  quality: ScreenQuality,
+                                  minimize: bool,
+                                  window: &mut Window,
+                                  cx: &mut App| {
+                    let presenter = voice.screen_presenter();
+                    let (voice, share_window) = (voice.clone(), share_window.clone());
+                    let start = move |presenter, window: &mut Window| {
+                        let Some(request) = voice.prepare_screen_share(source.clone(), Some(quality), presenter) else {
+                            return;
+                        };
+                        share_window.starting(minimize);
+                        if minimize {
+                            window.minimize_window();
+                        }
+                        ui::fire(request);
                     };
+                    let Some(presenter) = presenter else { return start(None, window) };
                     ui::confirm(
                         t("call.take_over"),
                         t("call.replace_screen"),
                         t("call.share_instead"),
                         false,
-                        move |_, _| {
-                            let (voice, source, presenter) = (voice.clone(), source.clone(), presenter.clone());
-                            ui::fire(async move {
-                                voice.start_screen_share_replacing(source, Some(quality), Some(presenter)).await
-                            });
-                        },
+                        move |window, _| start(Some(presenter.clone()), window),
                         window,
                         cx,
                     );

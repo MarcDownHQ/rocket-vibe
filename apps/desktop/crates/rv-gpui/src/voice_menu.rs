@@ -393,19 +393,21 @@ const RATES: [u32; 3] = [15, 30, 60];
 
 enum Sources {
     Loading,
-    /// The system picks (Wayland's portal): only the quality is asked here.
+    /// The system picks through Wayland's portal.
     Portal,
     Failed,
     Listed(Vec<ScreenSource>),
 }
 
-type Share = Rc<dyn Fn(Option<String>, ScreenQuality, &mut Window, &mut App)>;
+type Share = Rc<dyn Fn(Option<String>, ScreenQuality, bool, &mut Window, &mut App)>;
 
 struct SharePicker {
     voice: VoiceController,
     sources: Sources,
     kind: ScreenKind,
     chosen: Option<String>,
+    other_tab: Option<String>,
+    minimize: Option<bool>,
     height: Entity<SelectState<Vec<&'static str>>>,
     rate: Entity<SelectState<Vec<&'static str>>>,
     share: Share,
@@ -457,7 +459,10 @@ impl SharePicker {
             .child(icon(name).size(px(16.)))
             .child(readable(t(key)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.kind = kind;
+                if this.kind != kind {
+                    this.kind = kind;
+                    std::mem::swap(&mut this.chosen, &mut this.other_tab);
+                }
                 cx.notify();
             }))
     }
@@ -576,35 +581,67 @@ impl Render for SharePicker {
             }
         };
         let label = |key: &str| div().text_size(fs(14.)).child(readable(t(key)));
-        div().flex().flex_col().gap(px(12.)).min_h_0().child(body).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(label("voice_share.resolution"))
-                .child(
-                    div().w(px(110.)).child(Select::new(&self.height).accessibility_label(t("voice_share.resolution"))),
+        let minimize = match &self.sources {
+            Sources::Listed(_) => rv_desktop::voice::minimize_choice(self.voice.is_external_call(), Some(self.kind)),
+            Sources::Portal => rv_desktop::voice::minimize_choice(self.voice.is_external_call(), None),
+            _ => None,
+        }
+        .map(|default| self.minimize.unwrap_or(default));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .min_h_0()
+            .child(body)
+            .when_some(minimize, |content, checked| {
+                content.child(
+                    Checkbox::new("minimize-call").label(t("call.minimize_share")).checked(checked).on_change(
+                        cx.listener(|this, checked: &bool, _, cx| {
+                            this.minimize = Some(*checked);
+                            cx.notify();
+                        }),
+                    ),
                 )
-                .child(label("voice_share.fps"))
-                .child(div().w(px(84.)).child(Select::new(&self.rate).accessibility_label(t("voice_share.fps"))))
-                .child(div().flex_1())
-                .child(Button::new("share").primary().label(t("voice_share.start")).disabled(!self.ready()).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        let quality = this.quality(cx);
-                        save_share_quality(quality);
-                        window.close_dialog(cx);
-                        (this.share.clone())(this.chosen.clone(), quality, window, cx);
-                    }),
-                )),
-        )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(label("voice_share.resolution"))
+                    .child(
+                        div()
+                            .w(px(110.))
+                            .child(Select::new(&self.height).accessibility_label(t("voice_share.resolution"))),
+                    )
+                    .child(label("voice_share.fps"))
+                    .child(div().w(px(84.)).child(Select::new(&self.rate).accessibility_label(t("voice_share.fps"))))
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("share").primary().label(t("voice_share.start")).disabled(!self.ready()).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                let quality = this.quality(cx);
+                                save_share_quality(quality);
+                                window.close_dialog(cx);
+                                (this.share.clone())(
+                                    this.chosen.clone(),
+                                    quality,
+                                    minimize.unwrap_or(false),
+                                    window,
+                                    cx,
+                                );
+                            }),
+                        ),
+                    ),
+            )
     }
 }
 
 /// What to share: the screens and the windows with their thumbnails, and the
-/// quality. Where the system picks, only the quality.
+/// quality.
 pub fn share_picker(
     voice: &VoiceController,
-    share: impl Fn(Option<String>, ScreenQuality, &mut Window, &mut App) + 'static,
+    share: impl Fn(Option<String>, ScreenQuality, bool, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> DialogId {
@@ -630,6 +667,8 @@ pub fn share_picker(
             sources: Sources::Loading,
             kind: ScreenKind::Screen,
             chosen: None,
+            other_tab: None,
+            minimize: None,
             height,
             rate,
             share: Rc::new(share),

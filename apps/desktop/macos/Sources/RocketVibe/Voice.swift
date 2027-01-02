@@ -865,9 +865,13 @@ extension ShareTarget {
 struct SharePicker: View {
     @Environment(\.closeModal) var dismiss
     let target: ShareTarget
+    var minimize: (@MainActor () -> Void)? = nil
+    @State private var minimizeScreen = true
     @State var sources: [VoiceSource]?
     @State var windows = false
-    @State var chosen: String?
+    @State private var chosenScreen: String?
+    @State private var chosenWindow: String?
+    private var chosen: String? { windows ? chosenWindow : chosenScreen }
     @State private var replacing: String?
     @State var allowed = true
     @State var height: UInt32 = 1080
@@ -902,6 +906,9 @@ struct SharePicker: View {
                 }
                 Spacer()
             }
+            if minimize != nil, let chosen, sources?.first(where: { $0.id == chosen })?.window == false {
+                Toggle(L("call.minimize_share"), isOn: $minimizeScreen).toggleStyle(.checkbox)
+            }
             HStack(spacing: 12) {
                 Picker(L("voice_share.resolution"), selection: $height) {
                     ForEach([720, 1080, 1440] as [UInt32], id: \.self) { Text("\($0)p").tag($0) }
@@ -933,15 +940,17 @@ struct SharePicker: View {
             guard allowed else { return }
             let found = await target.sources() ?? []
             sources = found
-            chosen = found.first { !$0.window }?.id
-            windows = chosen == nil && !found.isEmpty
+            chosenScreen = found.first { !$0.window }?.id
+            windows = chosenScreen == nil && !found.isEmpty
         }
     }
 
     private func share(replacing presenter: String?) {
-        guard let source = chosen else { return }
+        guard let source = chosen, let selection = sources?.first(where: { $0.id == source && $0.window == windows }) else { return }
         let (lines, rate) = (height, fps)
         dismiss()
+        guard target.presenter() == presenter else { return }
+        if !selection.window && minimizeScreen { minimize?() }
         Task { await target.start(source, lines, rate, presenter) }
     }
 
@@ -960,7 +969,9 @@ struct SharePicker: View {
         .background(chosen == source.id ? Vibe.pink.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(chosen == source.id ? Vibe.pink : .clear, lineWidth: 2))
         .contentShape(Rectangle())
-        .onTapGesture { chosen = source.id }
+        .onTapGesture {
+            if source.window { chosenWindow = source.id } else { chosenScreen = source.id }
+        }
     }
 }
 

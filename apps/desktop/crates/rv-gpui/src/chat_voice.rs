@@ -284,9 +284,10 @@ impl ChatPage {
             }
             Control::Screen => {
                 let page = cx.weak_entity();
-                let share = move |source: Option<String>, quality: ScreenQuality, _: &mut Window, cx: &mut App| {
-                    let _ = page.update(cx, |page, cx| page.start_share(source, quality, cx));
-                };
+                let share =
+                    move |source: Option<String>, quality: ScreenQuality, _: bool, _: &mut Window, cx: &mut App| {
+                        let _ = page.update(cx, |page, cx| page.start_share(source, quality, cx));
+                    };
                 voice_menu::share_picker(session.voice(), share, window, cx);
             }
             Control::Reaction => {

@@ -10,7 +10,7 @@ use rv_core::native::NativeSession;
 use rv_core::native::crypto::enrollment::rooms;
 use rv_core::native::security::Guard;
 use rv_core::voice::{
-    ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenQuality, Share, Snapshot, VideoSource, VoiceKeys,
+    ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenKind, ScreenQuality, Share, Snapshot, VideoSource, VoiceKeys,
 };
 use rv_core::voice_prefs::VoicePrefs;
 use rv_protocol::voice::{RingState, VoiceRing};
@@ -418,6 +418,30 @@ pub fn hold_music() -> bool {
     prefs().hold_music()
 }
 
+pub fn minimize_choice(teams: bool, source: Option<ScreenKind>) -> Option<bool> {
+    match (teams, source) {
+        (true, Some(ScreenKind::Screen)) => Some(true),
+        (true, None) => Some(false),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct ShareWindow(std::cell::Cell<bool>);
+
+impl ShareWindow {
+    pub fn starting(&self, minimized: bool) {
+        self.0.set(minimized);
+    }
+
+    pub fn restore(&self, snapshot: &Snapshot) -> bool {
+        if snapshot.ended.is_some() || snapshot.sharing_live() {
+            self.0.set(false);
+        }
+        !snapshot.sharing && self.0.replace(false)
+    }
+}
+
 pub fn share_quality() -> ScreenQuality {
     prefs().share_quality()
 }
@@ -613,6 +637,42 @@ mod tests {
         assert!(!shared_screen_present(&call, "other"));
         call.ended = Some(Ended::Left);
         assert!(!shared_screen_present(&call, "peer"));
+    }
+
+    #[test]
+    fn only_a_known_teams_screen_minimizes_by_default() {
+        assert_eq!(minimize_choice(true, Some(ScreenKind::Screen)), Some(true));
+        assert_eq!(minimize_choice(true, None), Some(false));
+        assert_eq!(minimize_choice(true, Some(ScreenKind::Window)), None);
+        for kind in [None, Some(ScreenKind::Screen), Some(ScreenKind::Window)] {
+            assert_eq!(minimize_choice(false, kind), None);
+        }
+    }
+
+    #[test]
+    fn cancelling_before_the_share_goes_live_restores_only_the_window_we_minimized() {
+        let window = ShareWindow::default();
+        let mut call = connected(&[("me", true)]);
+        window.starting(false);
+        assert!(!window.restore(&call));
+        window.starting(true);
+        call.sharing = true;
+        assert!(!window.restore(&call));
+        call.sharing = false;
+        assert!(window.restore(&call));
+        assert!(!window.restore(&call));
+
+        window.starting(true);
+        call.sharing = true;
+        call.share_accepted = true;
+        call.participants[0].screen = true;
+        assert!(!window.restore(&call));
+        call.sharing = false;
+        assert!(!window.restore(&call));
+
+        window.starting(true);
+        call.ended = Some(Ended::Left);
+        assert!(!window.restore(&call));
     }
 
     #[test]

@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- In Teams, sharing a whole display now asks the desktop to minimize the call window by default. You can turn this off for each share. On Wayland, minimizing is opt-in before the system picker opens.
+
 - A red border marks your live screen preview in a Teams call, including full screen. It disappears when sharing stops or the call reconnects.
 
 - Open a Teams presentation in its own window and move it to a second monitor. Closing the window leaves the call running.

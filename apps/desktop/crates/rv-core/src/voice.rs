@@ -1227,7 +1227,18 @@ impl VoiceController {
         quality: Option<ScreenQuality>,
         presenter: Option<String>,
     ) {
-        let asked = self.inner.update(|s| {
+        if let Some(start) = self.prepare_screen_share(source, quality, presenter) {
+            start.await;
+        }
+    }
+
+    pub fn prepare_screen_share(
+        &self,
+        source: Option<String>,
+        quality: Option<ScreenQuality>,
+        presenter: Option<String>,
+    ) -> Option<impl Future<Output = ()> + Send + 'static + use<>> {
+        let with_call = self.inner.update(|s| {
             if s.snapshot.room.is_none() || s.snapshot.sharing || s.screen_presenter() != presenter.as_deref() {
                 return None;
             }
@@ -1241,10 +1252,12 @@ impl VoiceController {
             s.snapshot.share_taken_by = None;
             s.snapshot.error = None;
             Some(s.share_call)
-        });
-        let Some(with_call) = asked else { return };
-        self.inner.record("own share", &[Fact::Word("asked")]);
-        self.command(Command::StartScreenShare { with_call, source, quality }).await;
+        })?;
+        let voice = self.clone();
+        Some(async move {
+            voice.inner.record("own share", &[Fact::Word("asked")]);
+            voice.command(Command::StartScreenShare { with_call, source, quality }).await;
+        })
     }
     /// What the session can share: screens, then windows, empty where the
     /// system picks (Wayland). Their thumbnails then come through
@@ -1761,6 +1774,25 @@ mod tests {
         call.sharing = true;
         call.ended = Some(Ended::Left);
         assert!(!call.sharing_live());
+    }
+
+    #[tokio::test]
+    async fn a_changed_presenter_rejects_the_request_before_the_call_can_minimize() {
+        let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
+        voice.inner.update(|s| {
+            s.external_call = true;
+            s.snapshot.room = Some("call".into());
+            s.snapshot.state = ConnectionState::Connected;
+            s.snapshot.participants.push(Participant { screen: true, ..person("bob", false) });
+        });
+        let previous = voice.screen_presenter();
+        voice.inner.update(|s| s.snapshot.participants[0].identity = "cat".into());
+        assert!(voice.prepare_screen_share(None, None, previous).is_none());
+        assert!(!voice.snapshot().sharing);
+        let request = voice.prepare_screen_share(None, None, voice.screen_presenter()).unwrap();
+        assert_eq!(voice.snapshot().share(), Share::Starting);
+        assert!(voice.prepare_screen_share(None, None, None).is_none());
+        request.await;
     }
 
     #[tokio::test]
