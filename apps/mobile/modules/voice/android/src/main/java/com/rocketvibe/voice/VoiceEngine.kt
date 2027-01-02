@@ -61,7 +61,9 @@ object VoiceEngine {
   private lateinit var app: Context
   private var room: Room? = null
   /** A Jitsi Meet conference carried natively instead of a LiveKit room. */
-  private var jitsi: JitsiSession? = null
+  @Volatile private var jitsi: JitsiSession? = null
+  val localHold get() = jitsi?.localHold == true
+  private var projection: ProjectionRequest? = null
   /** A native call's screen is shared: [VoiceService] holds the media projection type. */
   @Volatile var projecting = false; private set
   private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
@@ -153,7 +155,8 @@ object VoiceEngine {
   private fun snapshot(): Map<String, Any?> = mapOf(
     "state" to state, "room" to roomId, "microphone" to microphone, "deafened" to deafened,
     "camera" to camera, "sharing" to sharing, "pictured" to pictured, "encrypted" to (keys != null),
-    "canCamera" to (jitsi?.canCamera ?: true), "canScreen" to (jitsi?.canScreen ?: true),
+    "localHold" to localHold,
+    "canCamera" to (!localHold && (jitsi?.canCamera ?: true)), "canScreen" to (!localHold && (jitsi?.canScreen ?: true)),
     "reason" to reason, "route" to route(), "routes" to routes(), "participants" to members(),
   )
 
@@ -282,7 +285,7 @@ object VoiceEngine {
   }
 
   @Synchronized internal fun processMicrophone(buffer: ByteBuffer, format: Int, channels: Int, rate: Int, bytesRead: Int) {
-    if (!microphone || deafened) {
+    if (localHold || !microphone || deafened) {
       for (i in 0 until bytesRead) buffer.put(i, 0)
       inputLevel = 0f
     } else if (format == AudioFormat.ENCODING_PCM_16BIT && bytesRead > 0) {
@@ -450,7 +453,25 @@ object VoiceEngine {
     changed()
   }
 
+  fun setCallHeld(callId: String, held: Boolean): Boolean {
+    val session = jitsi ?: return false
+    if (callId != roomId || !session.supportsHold) return false
+    if (session.localHold == held) return true
+    if (held) {
+      VoiceSounds.holdMusic(app, false)
+      unproject()
+    }
+    if (!session.setCallHeld(held)) {
+      teardown("publish_failed", cue = false)
+      return false
+    }
+    camera = session.cameraWanted
+    changed()
+    return true
+  }
+
   fun setCamera(enabled: Boolean) {
+    if (localHold) return
     camera = enabled && canFilm()
     jitsi?.let { j ->
       camera = j.setCamera(camera)
@@ -466,9 +487,14 @@ object VoiceEngine {
     }
   }
 
+  internal fun requestProjection(reply: (Boolean) -> Unit): ProjectionRequest {
+    projection?.cancel()
+    return ProjectionRequest(reply).also { projection = it }
+  }
+
   /** [data] is the user's MediaProjection consent; the server already granted the screen. */
-  fun startScreenShare(data: Intent) {
-    jitsi?.let { j -> return shareNatively(j, data) }
+  internal fun startScreenShare(data: Intent, request: ProjectionRequest) {
+    jitsi?.let { j -> return shareNatively(j, data, request) }
     val metrics = app.resources.displayMetrics
     val scale = min(1.0, shareHeight.toDouble() / min(metrics.widthPixels, metrics.heightPixels))
     val width = (metrics.widthPixels * scale).toInt() and 1.inv()
@@ -501,20 +527,20 @@ object VoiceEngine {
   }
 
   /** A native call's screen: the service in the foreground as a media projection first, as Android 14 wants, then the capture. */
-  private fun shareNatively(j: JitsiSession, data: Intent) {
-    if (!j.canScreen) return
+  private fun shareNatively(j: JitsiSession, data: Intent, request: ProjectionRequest) {
+    if (!j.canScreen || localHold) return request.cancel()
     sharing = true
     pictured = false
     projecting = true
     changed()
     VoiceService.project(app) { held ->
       mainThread.post {
-        if (jitsi !== j || !sharing) return@post
+        if (jitsi !== j || !sharing || !request.active) return@post
         mainThread.removeCallbacks(blank)
         mainThread.postDelayed(blank, BLANK_MS)
         val started = held && j.startScreen(data, shareHeight, shareFps) {
           mainThread.post {
-            if (jitsi !== j || !sharing) return@post
+            if (jitsi !== j || !sharing || !request.active) return@post
             mainThread.removeCallbacks(blank)
             pictured = true
             changed()
@@ -545,6 +571,8 @@ object VoiceEngine {
 
   /** The native call's screen share over: the service drops the media projection type. */
   private fun unproject() {
+    projection?.cancel()
+    projection = null
     sharing = false
     pictured = false
     mainThread.removeCallbacks(blank)
@@ -712,6 +740,8 @@ object VoiceEngine {
   private fun jitsiConnected() = jitsi?.connected == true
 
   private fun teardown(why: String?, cue: Boolean) {
+    projection?.cancel()
+    projection = null
     jitsi?.let { j ->
       jitsi = null
       ticker.removeCallbacksAndMessages(null)

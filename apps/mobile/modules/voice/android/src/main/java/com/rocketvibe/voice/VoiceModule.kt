@@ -64,7 +64,7 @@ class VoiceModule : Module() {
   }
   private val dataListener: (ByteArray) -> Unit = { data -> sendEvent("data", mapOf("data" to data.map { it.toInt() and 0xff })) }
   private val mediaListener: (Map<String, Any?>) -> Unit = { news -> sendEvent("media", news) }
-  private var consent: Promise? = null
+  private var consent: ProjectionRequest? = null
   private val answerAction = "com.rocketvibe.voice.ANSWER_WAITING"
   private val declineAction = "com.rocketvibe.voice.DECLINE_TEAMS"
   private val declineReceiver = object : BroadcastReceiver() {
@@ -94,6 +94,8 @@ class VoiceModule : Module() {
       VoiceEngine.onMedia = mediaListener
     }
     OnDestroy {
+      consent?.cancel()
+      consent = null
       appContext.reactContext?.unregisterReceiver(declineReceiver)
       VoiceEngine.unlisten(listener)
       VoiceEngine.unlistenLevel(levelListener)
@@ -157,6 +159,7 @@ class VoiceModule : Module() {
     AsyncFunction("remoteEnded") { reason: String -> VoiceEngine.remoteEnded(reason) }.runOnQueue(Queues.MAIN)
     AsyncFunction("disconnect") { VoiceEngine.leave() }.runOnQueue(Queues.MAIN)
     AsyncFunction("setE2eeKey") { key: String -> VoiceEngine.setE2eeKey(key) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("setCallHeld") { callId: String, held: Boolean -> VoiceEngine.setCallHeld(callId, held) }.runOnQueue(Queues.MAIN)
     AsyncFunction("setMicrophone") { enabled: Boolean -> VoiceEngine.setMicrophone(enabled) }.runOnQueue(Queues.MAIN)
     AsyncFunction("setDeafened") { on: Boolean -> VoiceEngine.setDeafened(on) }.runOnQueue(Queues.MAIN)
     AsyncFunction("setRoute") { route: String -> VoiceEngine.setRoute(route) }.runOnQueue(Queues.MAIN)
@@ -173,7 +176,7 @@ class VoiceModule : Module() {
       Unit
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("holdMusic") { on: Boolean ->
-      appContext.reactContext?.let { VoiceSounds.holdMusic(it, on) }
+      appContext.reactContext?.let { VoiceSounds.holdMusic(it, on && !VoiceEngine.localHold) }
       Unit
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("ringtone") { on: Boolean ->
@@ -202,20 +205,21 @@ class VoiceModule : Module() {
     AsyncFunction("startScreenShare") { promise: Promise ->
       val activity = appContext.currentActivity
       val projection = activity?.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-      if (activity == null || projection == null) { promise.resolve(false); return@AsyncFunction }
-      consent?.resolve(false)
-      consent = promise
+      if (activity == null || projection == null || VoiceEngine.localHold || consent != null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      consent = VoiceEngine.requestProjection { promise.resolve(it) }
       activity.startActivityForResult(projection.createScreenCaptureIntent(), SCREEN_REQUEST)
     }.runOnQueue(Queues.MAIN)
     OnActivityResult { _, payload ->
       if (payload.requestCode != SCREEN_REQUEST) return@OnActivityResult
-      val promise = consent ?: return@OnActivityResult
+      val request = consent ?: return@OnActivityResult
       consent = null
       val data = payload.data
       if (payload.resultCode == Activity.RESULT_OK && data != null) {
-        VoiceEngine.startScreenShare(data)
-        promise.resolve(true)
-      } else promise.resolve(false)
+        request.accept { VoiceEngine.startScreenShare(data, request) }
+      } else request.cancel()
     }
     AsyncFunction("stopScreenShare") { VoiceEngine.stopScreenShare() }.runOnQueue(Queues.MAIN)
     View(VoiceVideoView::class) {

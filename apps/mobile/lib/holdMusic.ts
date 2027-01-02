@@ -6,7 +6,7 @@
  */
 import type { VoiceSnapshot } from '../modules/voice/index.ts';
 
-type Presence = Pick<VoiceSnapshot, 'state' | 'participants'>;
+type Presence = Pick<VoiceSnapshot, 'state' | 'participants' | 'localHold'>;
 
 /** Connected with nobody else in the call: this account on another device is no company. */
 export function alone(s: Presence): boolean {
@@ -21,7 +21,7 @@ export function alone(s: Presence): boolean {
  * it rings back, then ends with the other person.
  */
 export function holdMusic(s: Presence, ringing: boolean, enabled: boolean): boolean {
-  return enabled && !ringing && alone(s);
+  return enabled && !ringing && !s.localHold && alone(s);
 }
 
 /** Starts and stops the loop as the answer changes; only what it started, it stops. */

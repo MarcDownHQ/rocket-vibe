@@ -16,6 +16,7 @@ export type VoiceSnapshot={
   room?:string|null;
   microphone?:boolean;
   deafened?:boolean;
+  localHold?:boolean;
   /** The own camera is on; the own screen is shared. */
   camera?:boolean;
   sharing?:boolean;
@@ -96,6 +97,7 @@ type Bridge={
   canvasPlan(load:string,markdown:string,session:string,suffix:string,nowSecs:number):string|null;
   /** Replaces the frame key when the room's group reaches a new epoch. */
   setE2eeKey(key:string):Promise<void>;
+  setCallHeld?(callId:string,held:boolean):Promise<boolean>;
   setMicrophone(enabled:boolean):Promise<void>;
   setDeafened(on:boolean):Promise<void>;
   setRoute(route:VoiceRoute):Promise<void>;

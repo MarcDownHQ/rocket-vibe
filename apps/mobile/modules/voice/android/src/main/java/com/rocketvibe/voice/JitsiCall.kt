@@ -105,6 +105,11 @@ internal class JitsiSession(
   private var audio: JavaAudioDeviceModule? = null
   private var pc: PeerConnection? = null
   private var microphone: AudioTrack? = null
+  private var microphoneSender: RtpSender? = null
+  var supportsHold = false; private set
+  @Volatile var localHold = false; private set
+  private var heldCamera = false
+  val cameraWanted get() = heldCamera || captures[CAMERA] != null
   private var iceServers: List<PeerConnection.IceServer> = emptyList()
   private var localId = ""
   /** The data channel the provider wants opened by the offer (Mattermost's SFU), by its label. */
@@ -348,6 +353,7 @@ internal class JitsiSession(
    */
   fun startExternal(identity: String, answering: Boolean, video: Boolean, dataChannel: String? = null, receiveVideos: Int = 0, videoUpFront: Boolean = false, iceServers: String = "[]") {
     external = true
+    supportsHold = true
     this.iceServers = runCatching { iceServersOf(JSONObject().put("servers", JSONArray(iceServers))) }.getOrDefault(emptyList())
     externalVideo = video
     this.videoUpFront = video && videoUpFront
@@ -509,6 +515,7 @@ internal class JitsiSession(
     retired?.dispose()
     retired = old
     retiredMicrophone = microphone
+    microphoneSender = null
     retiredVideos.addAll(remoteVideos.keys)
     pc = null
     channel?.dispose(); channel = null
@@ -720,8 +727,17 @@ internal class JitsiSession(
     val created = f.createPeerConnection(rtcConfiguration(iceServers, relayOnly), watcher) ?: return null
     watcher.of = created
     val track = f.createAudioTrack("${localId}-a${if (retired == null) 0 else 1}", f.createAudioSource(MediaConstraints()))
-    track.setEnabled(VoiceEngine.microphone && !VoiceEngine.deafened)
-    created.addTrack(track, listOf(localId))
+    track.setEnabled(!localHold && VoiceEngine.microphone && !VoiceEngine.deafened)
+    microphoneSender = created.addTrack(track, listOf(localId))
+    if (localHold) {
+      created.setAudioPlayout(false)
+      created.setAudioRecording(false)
+      if (microphoneSender?.setTrack(null, false) != true) {
+        created.dispose()
+        microphoneSender = null
+        return null
+      }
+    }
     channelLabel?.let { label ->
       channel = created.createDataChannel(label, DataChannel.Init().apply { protocol = channelProtocol })?.also { dc ->
         dc.registerObserver(object : DataChannel.Observer {
@@ -736,6 +752,7 @@ internal class JitsiSession(
       }
     }
     if (videoUpFront) prepareVideo(created)
+    else if (heldCamera) prepareVideo(created, listOf(CAMERA))
     addReceivers(created)
     microphone = track
     pc = created
@@ -744,8 +761,8 @@ internal class JitsiSession(
   }
 
   /** A sender for the camera and one for the screen, with no track yet, on sections that both send and receive. */
-  private fun prepareVideo(p: PeerConnection) {
-    for (kind in listOf(CAMERA, SCREEN)) {
+  private fun prepareVideo(p: PeerConnection, kinds: List<String> = listOf(CAMERA, SCREEN)) {
+    for (kind in kinds) {
       if (senders.containsKey(kind)) continue
       val init = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf(streams[kind] ?: localId))
       runCatching { p.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, init) }.getOrNull()?.let { senders[kind] = it.sender }
@@ -894,7 +911,7 @@ internal class JitsiSession(
     }
     attachVideo()
     holdDown(false)
-    val now = (localTracks[CAMERA] != null) to (if (screenApart) shared else localTracks[SCREEN] != null)
+    val now = (heldCamera || localTracks[CAMERA] != null) to (if (screenApart) shared else localTracks[SCREEN] != null)
     if (now != told) {
       told = now
       if (handle != 0L) JitsiCall.video(handle, now.first, now.second)
@@ -1062,6 +1079,39 @@ internal class JitsiSession(
   /** Called when the screen's capture ends without being asked (Android ended the projection, the provider refused it). */
   var onScreenStopped: (() -> Unit)? = null
 
+  fun setCallHeld(held: Boolean): Boolean {
+    if (!supportsHold || closed) return false
+    if (localHold == held) return true
+    localHold = held
+    if (held) {
+      setMicrophone(false)
+      pc?.setAudioRecording(false)
+      pc?.setAudioPlayout(false)
+      settle()
+      heard.clear()
+      levels.clear()
+      heldCamera = captures.containsKey(CAMERA)
+      val stopped = listOfNotNull(captures.remove(CAMERA), captures.remove(SCREEN))
+      stopped.forEach { it.target = null }
+      val audioDetached = microphoneSender?.setTrack(null, false) != false
+      val videoDetached = senders.values.all { it.setTrack(null, false) }
+      stopped.forEach { it.stop() }
+      syncVideo()
+      if (!audioDetached || !videoDetached) return false
+    } else {
+      if (microphoneSender?.setTrack(microphone, false) == false) return false
+      setMicrophone(VoiceEngine.microphone && !VoiceEngine.deafened)
+      pc?.setAudioRecording(true)
+      pc?.setAudioPlayout(true)
+      if (heldCamera) {
+        heldCamera = false
+        if (!setCamera(true)) syncVideo()
+      }
+    }
+    onChange()
+    return true
+  }
+
   /** Films with the front camera, or stops; false when the provider does not take it or no camera opens. */
   fun setCamera(on: Boolean): Boolean {
     if (!on) {
@@ -1069,7 +1119,7 @@ internal class JitsiSession(
       syncVideo()
       return false
     }
-    if (!canCamera) return false
+    if (!canCamera || localHold) return false
     if (captures[CAMERA] == null) captures[CAMERA] = LocalCapture.camera(app) ?: return false
     syncVideo()
     return true
@@ -1077,7 +1127,7 @@ internal class JitsiSession(
 
   /** Shares the screen from the user's consent, [onPicture] once it gave a picture; false when the provider does not take it or the capture fails. */
   fun startScreen(consent: android.content.Intent, lines: Int, fps: Int, onPicture: () -> Unit): Boolean {
-    if (!canScreen) return false
+    if (!canScreen || localHold) return false
     captures.remove(SCREEN)?.stop()
     screenFps = fps
     val capture = LocalCapture.screen(app, consent, lines, fps, externalVideo, onPicture) { stopped ->
@@ -1117,6 +1167,7 @@ internal class JitsiSession(
 
   /** Someone's camera or screen, this side's included; null while it is not sent. */
   fun videoFeed(identity: String, screen: Boolean): VideoFeed? {
+    if (localHold) return null
     val kind = if (screen) SCREEN else CAMERA
     if (identity == localId) return captures[kind]
     pcmVideo?.let { video ->
@@ -1321,6 +1372,7 @@ internal class JitsiSession(
     val theirs = if (followed) shown().filterValues { it.kind == SCREEN }.keys else emptySet()
     p.getStats { report ->
       if (followed) news.look(report.statsMap.values.map { Stat(it.id, it.type, it.members) }, own, theirs, SystemClock.elapsedRealtime(), hosted = channelLabel != null)
+      if (localHold) return@getStats
       val byTrack = tracks.entries.associate { it.value.id() to it.key }
       report.statsMap.values.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.forEach { s ->
         val endpoint = byTrack[s.members["trackIdentifier"] as? String] ?: return@forEach
@@ -1334,11 +1386,11 @@ internal class JitsiSession(
   fun members(): List<Map<String, Any?>> {
     val now = SystemClock.elapsedRealtime()
     val local = mapOf(
-      "identity" to localId, "speaking" to false, "muted" to (!VoiceEngine.microphone || VoiceEngine.deafened),
+      "identity" to localId, "speaking" to false, "muted" to (localHold || !VoiceEngine.microphone || VoiceEngine.deafened),
       "deafened" to VoiceEngine.deafened, "level" to 0.0, "local" to true,
       "camera" to (captures[CAMERA] != null), "screen" to (captures[SCREEN] != null),
     )
-    val sent = shown().values
+    val sent = if (localHold) emptyList() else shown().values
     return listOf(local) + roster.map { (id, value) ->
       // One mixed stream and one person: its loudness is theirs.
       val source = if (roster.size == 1 && heard[id] == null && levels[id] == null) mixed ?: id else id
@@ -1352,8 +1404,8 @@ internal class JitsiSession(
   }
 
   fun setMicrophone(on: Boolean) {
-    microphone?.setEnabled(on)
-    retiredMicrophone?.setEnabled(on)
+    microphone?.setEnabled(on && !localHold)
+    retiredMicrophone?.setEnabled(on && !localHold)
     if (handle != 0L) JitsiCall.muted(handle, !on)
   }
 
@@ -1388,6 +1440,7 @@ internal class JitsiSession(
     addedReceivers = 0
     remoteVideos.clear(); videos = emptyList(); named.clear(); listed = false
     microphone = null
+    microphoneSender = null
     factory?.dispose(); factory = null
     audio?.release(); audio = null
     tracks.clear(); heard.clear(); levels.clear(); roster.clear()
