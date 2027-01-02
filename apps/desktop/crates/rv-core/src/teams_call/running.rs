@@ -46,8 +46,8 @@ const AGAIN: [Duration; 4] =
     [Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(10)];
 /// Whose a video is when the call knows nobody by an id.
 const SOMEONE: &str = "other";
-/// How often what this side sends is told again while Teams moves the call.
-const TELLINGS: u8 = 5;
+const DESCRIPTION_CONFLICTS: u8 = 5;
+const DESCRIPTION_WINDOW: Duration = Duration::from_secs(30);
 /// How long a share may wait for the address it is announced at.
 const ANNOUNCING: Duration = Duration::from_secs(5);
 /// How long the roster may take to show a share Teams accepted: what it tells of
@@ -149,11 +149,36 @@ struct Group {
 struct Told {
     sent: sdp::Sending,
     wanted: sdp::Sending,
-    refusals: u8,
-    again: Option<Instant>,
+    retry: DescriptionRetry,
     request: u32,
     camera_described: bool,
     shares: u32,
+}
+
+#[derive(Default)]
+struct DescriptionRetry {
+    again: Option<Instant>,
+    until: Option<Instant>,
+    conflicts: u8,
+    stopped: bool,
+}
+
+impl DescriptionRetry {
+    fn expired(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now >= until)
+    }
+
+    fn refused(&mut self, status: u16, started: Instant, now: Instant) {
+        match status {
+            406 => {
+                self.until.get_or_insert(started + DESCRIPTION_WINDOW);
+            }
+            491 => self.conflicts += 1,
+            _ => self.stopped = true,
+        }
+        self.stopped |= self.conflicts >= DESCRIPTION_CONFLICTS || self.expired(now);
+        self.again = Some(now + ROUTE_CHECK);
+    }
 }
 
 /// The other side's screen sections a 1:1 call no longer shows: a share stopped
@@ -240,6 +265,7 @@ impl Microphone {
 
 /// An offer of this side's that waits for its answer.
 struct Offered {
+    callback: String,
     at: Instant,
     renewal: Renewal,
     before: sdp::Sending,
@@ -679,6 +705,11 @@ async fn run(call: &mut Live<'_>, pushes: &mut broadcast::Receiver<(Instant, Val
                     continue;
                 }
                 let event = calling::call_event(&envelope);
+                if matches!(event, CallEvent::Rejected { .. } | CallEvent::Accepted { early: true, .. })
+                    && !call.expects_reply(&envelope)
+                {
+                    continue;
+                }
                 debug(&envelope, &event);
                 match event {
                     CallEvent::Replaced(answer) => match take_call(teams, voice, &answer, call.identity.line(), None, (record, attempt)).await {
@@ -951,6 +982,13 @@ impl<'a> Live<'a> {
         self.voice.screen_wanted(wish.blocks, wish.rate, wish.bits, wish.fresh).await;
     }
 
+    async fn description_failed(&mut self) {
+        self.told.retry.stopped = true;
+        if self.told.wanted.screen && !self.told.sent.screen {
+            self.voice.end_share(ShareEnd::Refused).await;
+        }
+    }
+
     /// Tells Teams each change of what this side sends in a group call, as its web
     /// client does: the camera's capabilities before it first goes out, the sharer
     /// before a share, then every section's direction.
@@ -958,8 +996,7 @@ impl<'a> Live<'a> {
         let now = sent(self.voice);
         if now != self.told.wanted {
             self.told.wanted = now;
-            self.told.refusals = 0;
-            self.told.again = None;
+            self.told.retry = DescriptionRetry::default();
         }
         if !now.screen {
             self.own_share.accepted = None;
@@ -968,8 +1005,13 @@ impl<'a> Live<'a> {
                 group.wished.over();
             }
         }
-        let waits = self.told.again.is_some_and(|at| at > Instant::now());
-        if !self.answered || !self.layout.is_group() || waits || self.told.refusals >= TELLINGS {
+        if !self.answered || !self.layout.is_group() || self.told.retry.stopped {
+            return;
+        }
+        if self.told.retry.expired(Instant::now()) {
+            return self.description_failed().await;
+        }
+        if self.told.retry.again.is_some_and(|at| at > Instant::now()) {
             return;
         }
         let Some(descriptions) = self.leg.media_descriptions.clone() else {
@@ -1000,11 +1042,14 @@ impl<'a> Live<'a> {
             let screen = label == sdp::Label::Screen;
             let sections = sdp::media_descriptions(&self.layout, step);
             let body = calling::update_media_descriptions(&self.identity.caller(), sections, screen, self.told.request);
+            let started = Instant::now();
+            if self.told.retry.expired(started) {
+                return self.description_failed().await;
+            }
             if let Err(e) = self.post("media descriptions", &descriptions, &body).await {
-                self.told.refusals = if matches!(e.status, 406 | 491) { self.told.refusals + 1 } else { TELLINGS };
-                self.told.again = Some(Instant::now() + ROUTE_CHECK);
-                if self.told.refusals >= TELLINGS && screen && step.screen {
-                    self.voice.end_share(ShareEnd::Refused).await;
+                self.told.retry.refused(e.status, started, Instant::now());
+                if self.told.retry.stopped {
+                    self.description_failed().await;
                 }
                 return;
             }
@@ -1016,7 +1061,7 @@ impl<'a> Live<'a> {
                 }
             }
             self.told.sent = step;
-            self.told.refusals = 0;
+            self.told.retry = DescriptionRetry::default();
         }
     }
 
@@ -1308,13 +1353,14 @@ impl<'a> Live<'a> {
         record_candidates(self.record, &made.sdp, &offer);
         let modalities = sdp::modalities(&self.layout, sending);
         let before = std::mem::replace(&mut self.agreed, sending);
-        self.offered = Some(Offered { at: Instant::now(), renewal, before });
-        let caller = self.identity.caller();
+        let callback = calling::random_id();
+        let caller = calling::Caller { random: &callback, ..self.identity.caller() };
         let screen = before.screen != sending.screen;
         let mut body = calling::renegotiate(&caller, &offer, self.media_leg.as_deref(), &modalities, screen, renewal);
         if renewal == Renewal::Fresh && self.layout.is_group() {
             calling::describe_media(&mut body, sdp::media_descriptions(&self.layout, sdp::Sending::default()));
         }
+        self.offered = Some(Offered { callback, at: Instant::now(), renewal, before });
         if let Err(e) = self.post("new offer", &link, &body).await {
             self.withdraw(e.status == 491).await;
         }
@@ -1352,6 +1398,17 @@ impl<'a> Live<'a> {
             self.retry.at = None;
             self.voice.offer_again().await;
         }
+    }
+
+    fn expects_reply(&self, envelope: &Value) -> bool {
+        let endpoint = &self.identity.endpoint;
+        let on_leg = calling::is_call_callback(envelope, &format!("{endpoint}/{}", self.identity.random));
+        if !self.answered {
+            return on_leg;
+        }
+        self.offered.as_ref().is_some_and(|offer| {
+            on_leg || calling::is_call_callback(envelope, &format!("{endpoint}/{}", offer.callback))
+        })
     }
 
     async fn take(&mut self, event: CallEvent) {
@@ -1469,6 +1526,7 @@ impl<'a> Live<'a> {
         self.layout = layout;
         self.group = None;
         self.told.sent = sdp::Sending::default();
+        self.told.retry = DescriptionRetry::default();
     }
 
     async fn accepted(&mut self, event: CallEvent) {
@@ -1695,6 +1753,26 @@ mod tests {
         assert!(!retired.hides("teams-7"), "a share restarted on a new section is shown");
         retired.roster(&[camera.clone(), idle], &[camera, shared], screens());
         assert!(!retired.hides("teams-6"), "a share live again is shown");
+    }
+
+    #[test]
+    fn description_retries_keep_the_first_deadline_and_stop_on_permanent_refusal() {
+        let start = Instant::now();
+        let mut retry = DescriptionRetry::default();
+        for sec in (0..30).step_by(2) {
+            let at = start + Duration::from_secs(sec);
+            retry.refused(406, at, at);
+            assert!(!retry.stopped);
+            assert_eq!(retry.again, Some(at + ROUTE_CHECK));
+        }
+        assert!(retry.expired(start + Duration::from_secs(30)));
+        let mut conflict = DescriptionRetry::default();
+        for count in 1..=5 {
+            conflict.refused(491, start, start);
+            assert_eq!(conflict.stopped, count == 5);
+        }
+        retry.refused(403, start, start);
+        assert!(retry.stopped);
     }
 
     #[test]

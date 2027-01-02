@@ -1610,6 +1610,73 @@ async fn an_address_that_moves_while_it_rings_still_connects_the_call() {
 }
 
 #[tokio::test]
+async fn a_move_retires_both_callbacks_even_after_this_side_offers_again() {
+    let (call, placed) = Call::with_bob().await;
+    call.shares("window:7").await;
+    let first = call.asked("/placed/offer", 1).await;
+    let old = &first["mediaNegotiation"]["links"];
+    call.offered(&placed, ANSWER, "moved");
+    call.asked("/placed/moved", 1).await;
+    let next = call.asked("/placed/offer", 2).await;
+    let current = &next["mediaNegotiation"]["links"]["mediaAnswer"];
+    assert_ne!(&old["mediaAnswer"], current);
+    call.push(&old["rejection"], "call/rejection", json!({"mediaNegotiationFailure": {"code": 488}}));
+    call.push(
+        &old["mediaAnswer"],
+        "call/mediaAnswer",
+        json!({"mediaAnswer": {"mediaContent": {"blob": ANSWER, "contentType": "application/sdp-ngc-1.0"},
+            "links": {"mediaAcknowledgement": format!("{HOST}/placed/stale"),
+                "mediaRenegotiation": format!("{HOST}/placed/wrong")}}}),
+    );
+    call.push(
+        current,
+        "call/mediaAnswer",
+        json!({"mediaAnswer": {"mediaContent": {"blob": ANSWER},
+        "links": {"mediaAcknowledgement": format!("{HOST}/placed/current")}}}),
+    );
+    call.asked("/placed/current", 1).await;
+    call.until(|s| s.share() == Share::On).await;
+    assert!(call.never_asked("/placed/stale"));
+    call.voice.stop_screen_share().await;
+    let stop = call.takes_offer(&placed, 3).await;
+    assert_eq!(stop["mediaNegotiation"]["mediaContent"]["contentType"], "application/sdp-ngc-0.5");
+}
+
+#[tokio::test]
+async fn a_description_refused_during_a_move_retries_on_the_new_leg() {
+    let (call, placed) = Call::unlisted(|request| match request.path() {
+        "/placed/describe" => respond(406, "{}"),
+        _ => service(request),
+    })
+    .await;
+    call.push(
+        &placed,
+        "call/mediaRenegotiation",
+        json!({"mediaNegotiation": {
+        "mediaContent": {"blob": SERVER, "newOffer": true},
+        "links": {"mediaAnswer": format!("{HOST}/placed/server")}}}),
+    );
+    call.asked("/placed/server", 1).await;
+    call.describe(&placed);
+    call.shares("window:7").await;
+    call.asked("/placed/describe", 1).await;
+    tokio::time::pause();
+    for count in 2..=6 {
+        call.asked("/placed/describe", count).await;
+    }
+    call.push(
+        &placed,
+        "call/mediaAcknowledgement",
+        json!({"mediaAcknowledgement": {
+        "links": {"updateMediaDescriptions": format!("{HOST}/moved/describe")}}}),
+    );
+    call.asked("/moved/describe", 1).await;
+    call.until(|s| s.share() == Share::On).await;
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    assert_eq!(call.asks_for("/moved/describe"), 1);
+}
+
+#[tokio::test]
 async fn an_answer_at_the_new_address_is_taken() {
     let (call, placed) = Call::with_bob().await;
     call.shares("window:7").await;

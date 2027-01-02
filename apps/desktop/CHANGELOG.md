@@ -32,6 +32,7 @@ section here.
 
 ### Fixed
 
+- When Teams moves a call, screen sharing now retries temporary refusals for up to 30 seconds. Late replies to an earlier share request no longer interrupt its replacement.
 - The camera now waits for its first picture before broadcasting, avoiding a black frame when capture starts slowly.
 - Incoming Teams screen shares can now display up to 30 fps. Presenters can use the existing 30 fps choice for motion. The default stays at 15 fps.
 - Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
