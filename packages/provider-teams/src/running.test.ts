@@ -35,6 +35,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
   let media: (news: MediaNews) => void = () => {}, up: (now: boolean) => void = () => {};
   let restart: (fresh: boolean) => void = () => {};
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
+  let lastParticipant = false;
   const window = { members: [] as string[], screens: [] as string[] };
   /** The sources asked of the media server on the data channel. */
   const wanted: unknown[] = [];
@@ -94,6 +95,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
     signalling: async (now) => { said.push(now ? 'reachable' : 'unreachable'); },
     answer: async () => { said.push('answered'); },
     answerOffer: async (_sdp, renewal) => { said.push(renewal?.fresh ? 'fresh answer' : 'answer'); return OFFER; },
+    lastParticipant: (alone) => { lastParticipant = alone; },
     roster: async (members) => { said.push(members); window.members = members.map(({ id }) => id); },
     videos: async (videos) => { window.screens = videos.filter((v) => v.screen).map((v) => v.member); },
     ended: async (reason) => { said.push(['ended', reason]); },
@@ -118,6 +120,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
   } });
   return {
     over: async (conversation: string) => { over(conversation); await settle(); },
+    lastParticipant: () => lastParticipant,
     deps, asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
@@ -598,6 +601,42 @@ const screen = (sourceId: number, sharing: boolean) => ({ call: { mediaStreams: 
 const member = (name: string, sharing: boolean): Doc => ({ details: { displayName: name }, endpoints: { [name]: screen(9, sharing) } });
 /** Whether an offer or an answer of this side's says it shares its screen. */
 const saysSharing = (body: Doc | undefined) => ((at(body, 'mediaNegotiation.callModalities') ?? at(body, 'mediaAnswer.callModalities')) as string[]).includes('ScreenSharer');
+
+test('only a hosted one-to-one reports the last person leaving, until someone returns', async () => {
+  for (const meeting of [false, true]) {
+    const call = await placed(meeting);
+    try {
+      await call.pickUp(call.link, 'placed');
+      const roster = (sequenceNumber: number, participants: Doc, type = 'Delta') =>
+        call.push(call.link, 'conversation/rosterUpdate', { sequenceNumber, participants, type });
+      const bob = '8:orgid:bob';
+      const here = { [bob]: { ...member('Bob', false), version: 3 } };
+      const gone = { [bob]: { state: 'inactive' } };
+      await roster(1, here);
+      await roster(2, gone);
+      assert.equal(call.lastParticipant(), false);
+      await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: {
+        mediaContent: { blob: SERVER, newOffer: true }, links: { mediaAnswer: `${HOST}/placed/server` },
+      } });
+      await roster(3, { '28:recorder': member('Recorder', false) });
+      assert.equal(call.lastParticipant(), false);
+      await roster(4, here);
+      await roster(3, gone);
+      await roster(5, { [bob]: { ...gone[bob], version: 2 } });
+      await roster(6, { [bob]: { details: { displayName: 'Robert' } } });
+      assert.equal(call.lastParticipant(), false);
+      assert.ok(call.window.members.includes(bob));
+      await roster(7, gone);
+      assert.equal(call.lastParticipant(), !meeting);
+      await roster(8, here);
+      assert.equal(call.lastParticipant(), false);
+      await roster(9, {}, 'MultiPartyEndpoint');
+      assert.equal(call.lastParticipant(), !meeting);
+    } finally {
+      await call.leave();
+    }
+  }
+});
 
 describe('this side shares its screen in a Teams call', () => {
   const withBob = async (listed = true) => {

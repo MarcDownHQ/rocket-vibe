@@ -1302,6 +1302,49 @@ async fn the_other_sides_screen_shows_whatever_the_list_of_people_says() {
 }
 
 #[tokio::test]
+async fn a_hosted_one_to_one_says_when_the_last_person_leaves_until_someone_returns() {
+    let (call, placed) = Call::unlisted(service).await;
+    call.push(
+        &placed,
+        "call/mediaRenegotiation",
+        json!({"mediaNegotiation": {"mediaContent": {"blob": SERVER, "newOffer": true},
+            "links": {"mediaAnswer": format!("{HOST}/placed/server")}}}),
+    );
+    call.asked("/placed/server", 1).await;
+    let roster = |sequence: u32, participants: Value| {
+        call.push(
+            &placed,
+            "conversation/rosterUpdate",
+            json!({"sequenceNumber": sequence, "participants": participants}),
+        );
+    };
+    let here = json!({BOB: member("Bob", false)});
+    let gone = json!({BOB: {"state": "inactive"}});
+    roster(1, json!({"28:recorder": member("Recorder", false)}));
+    let recorder = call.until(|s| s.participants.iter().any(|p| p.identity == "28:recorder")).await;
+    assert!(!recorder.last_participant);
+    roster(2, here.clone());
+    roster(1, gone.clone());
+    roster(3, json!({BOB: {"details": {"displayName": "Robert"}}, CARL: member("Carl", false)}));
+    let both = call.until(|s| s.participants.iter().any(|p| p.identity == CARL)).await;
+    assert!(both.participants.iter().any(|p| p.identity == BOB));
+    roster(4, gone);
+    let one = call.until(|s| !s.participants.iter().any(|p| p.identity == BOB)).await;
+    assert!(!one.last_participant);
+    roster(5, json!({CARL: {"endpoints": {}}}));
+    let mut alone = call.until(|s| s.last_participant && s.state == ConnectionState::Connected).await;
+    assert!(alone.progress_label().is_some());
+    alone.state = ConnectionState::Reconnecting;
+    assert_eq!(alone.progress_label(), None);
+    roster(6, here);
+    let back = call.until(|s| s.participants.iter().any(|p| p.identity == BOB)).await;
+    assert_eq!(back.progress_label(), None);
+    call.push(&placed, "conversation/rosterUpdate", json!({"type": "MultiPartyEndpoint", "participants": {}}));
+    call.until(|s| s.last_participant).await;
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
 async fn a_share_a_hosted_call_cannot_announce_ends_and_says_so() {
     let (call, _) = Call::hosted(false).await;
     let pressed = tokio::time::Instant::now();
