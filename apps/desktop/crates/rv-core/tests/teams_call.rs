@@ -1179,13 +1179,90 @@ async fn a_hold_ends_the_share_which_only_a_second_press_starts_again() {
     assert!(!says_sharing(&call.asked("/placed/held", 1).await));
     let snapshot = call.voice.snapshot();
     assert_eq!((snapshot.share(), snapshot.share_refusal()), (Share::Off, Some("voice_share.held")));
+    assert!(snapshot.progress_label().unwrap().contains("Bob"));
     call.takes_offer(&placed, 2).await;
     call.offered(&placed, ANSWER, "resumed");
     assert!(!says_sharing(&call.asked("/placed/resumed", 1).await));
+    assert!(call.voice.snapshot().remote_hold.is_none());
     call.stays_off().await;
     assert!(!call.voice.snapshot().local().unwrap().screen, "nothing is captured");
     call.shared(&placed, 3).await;
     assert_eq!(call.voice.snapshot().share_notice(), None);
+}
+
+fn device_audio(direction: &str) -> Value {
+    json!({"call": {"mediaStreams": [{"type": "audio", "direction": direction, "serverMuted": true}]}})
+}
+
+#[tokio::test]
+async fn a_hosted_one_to_one_stops_sharing_only_when_all_their_devices_are_on_hold() {
+    let (call, placed) = Call::with_bob().await;
+    call.push(
+        &placed,
+        "call/mediaRenegotiation",
+        json!({"mediaNegotiation": {"mediaContent": {"blob": SERVER, "newOffer": true},
+            "links": {"mediaAnswer": format!("{HOST}/placed/server")}}}),
+    );
+    call.asked("/placed/server", 1).await;
+    call.describe(&placed);
+    call.shares("window:7").await;
+    call.until(|s| s.share() == Share::On).await;
+    let devices = |second: Value| json!({"endpoints": {"a": device_audio("inactive"), "b": second}});
+    call.roster(&placed, json!({BOB: devices(json!({"call": {}}))}));
+    call.roster(&placed, json!({BOB: devices(device_audio("sendrecv")), "28:recorder": member("Recorder", false)}));
+    let active = call.until(|s| s.participants.iter().any(|p| p.identity == "28:recorder")).await;
+    assert!(active.remote_hold.is_none());
+    assert_eq!(active.share(), Share::On);
+    call.roster(
+        &placed,
+        json!({BOB: devices(device_audio("inactive")), "28:recorder": devices(device_audio("sendrecv"))}),
+    );
+    let held = call.until(|s| s.share_refusal() == Some("voice_share.held")).await;
+    assert!(held.progress_label().unwrap().contains("Bob"));
+    assert!(!held.call_controls().1);
+    call.shares("window:7").await;
+    assert_eq!(call.voice.snapshot().share(), Share::Off);
+    call.roster(&placed, json!({BOB: devices(device_audio("recvonly"))}));
+    let resumed = call.until(|s| s.remote_hold.is_none()).await;
+    assert_eq!(resumed.share(), Share::Off);
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn only_a_successful_audio_playback_retarget_signals_a_hold() {
+    let (call, placed) = Call::with_bob().await;
+    call.shared(&placed, 1).await;
+    let retarget = |result: Value| call.push(&placed, "call/retargetCompletion", json!({"retargetCompleted": result}));
+    retarget(json!({"audioBotType": "audioPlayback"}));
+    retarget(json!({"code": 500, "audioBotType": "audioPlayback"}));
+    retarget(json!({"code": 0}));
+    call.roster(&placed, json!({"28:recorder": member("Recorder", false)}));
+    let before = call.until(|s| s.participants.iter().any(|p| p.identity == "28:recorder")).await;
+    assert_eq!(before.share(), Share::On);
+    retarget(json!({"code": 0, "audioBotType": "audioPlayback"}));
+    call.until(|s| s.remote_hold.is_some() && s.share() == Share::Off).await;
+    call.voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn one_meeting_member_on_hold_does_not_interrupt_a_share() {
+    let (call, joined) = Call::hosted(true).await;
+    call.shares("window:7").await;
+    call.until(|s| s.share() == Share::On).await;
+    let bob = |direction: &str| json!({BOB: {"details": {"displayName": "Bob"}, "endpoints": {"a": device_audio(direction)}}});
+    call.roster(&joined, bob("inactive"));
+    let held = call
+        .until(|s| {
+            s.participants
+                .iter()
+                .any(|p| p.identity == BOB && p.name.as_deref().is_some_and(|name| name.contains("Bob (")))
+        })
+        .await;
+    assert!(held.remote_hold.is_none());
+    assert_eq!(held.share(), Share::On);
+    call.roster(&joined, bob("sendrecv"));
+    call.until(|s| s.participants.iter().any(|p| p.identity == BOB && p.name.as_deref() == Some("Bob"))).await;
+    call.voice.disconnect().await;
 }
 
 #[tokio::test]

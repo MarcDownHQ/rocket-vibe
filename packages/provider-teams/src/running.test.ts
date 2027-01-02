@@ -36,6 +36,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
   let restart: (fresh: boolean) => void = () => {};
   const share = { on: false, accepted: false, ended: [] as ShareEnd[] };
   let lastParticipant = false;
+  let heldBy: string | null = null;
   const window = { members: [] as string[], screens: [] as string[] };
   /** The sources asked of the media server on the data channel. */
   const wanted: unknown[] = [];
@@ -96,6 +97,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
     answer: async () => { said.push('answered'); },
     answerOffer: async (_sdp, renewal) => { said.push(renewal?.fresh ? 'fresh answer' : 'answer'); return OFFER; },
     lastParticipant: (alone) => { lastParticipant = alone; },
+    remoteHold: (name) => { heldBy = name; },
     roster: async (members) => { said.push(members); window.members = members.map(({ id }) => id); },
     videos: async (videos) => { window.screens = videos.filter((v) => v.screen).map((v) => v.member); },
     ended: async (reason) => { said.push(['ended', reason]); },
@@ -121,6 +123,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
   return {
     over: async (conversation: string) => { over(conversation); await settle(); },
     lastParticipant: () => lastParticipant,
+    heldBy: () => heldBy,
     deps, asked, callback, first, link: callback(first), pickUp, push, refuses, said, settle, share, shares, window, offers: () => offer(OFFER),
     speak: async (on: boolean) => { microphone = on; spoken(); await settle(); },
     microphone: () => microphone,
@@ -722,13 +725,81 @@ describe('this side shares its screen in a Teams call', () => {
     await call.shares(true);
     await call.takesOffer();
     await call.offered(HELD, 'held');
+    assert.equal(call.heldBy(), 'Bob');
     assert.deepEqual(call.share.ended, [{ why: 'held' }]);
     assert.ok(!saysSharing(call.asked('/placed/held')[0]));
     await call.takesOffer();
     await call.offered(ANSWER, 'resumed');
+    assert.equal(call.heldBy(), null);
     assert.ok(!saysSharing(call.asked('/placed/resumed')[0]));
     assert.equal(call.share.on, false);
     await call.hangUp();
+  });
+
+  const audio = (direction: string) => ({ call: { mediaStreams: [{ type: 'audio', direction, serverMuted: true }] } });
+
+  test('a hosted one-to-one needs inactive audio on every device to end a share', async () => {
+    const call = await withBob();
+    try {
+      await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: {
+        mediaContent: { blob: SERVER, newOffer: true }, links: { mediaAnswer: `${HOST}/placed/server` },
+      } });
+      await call.shares(true);
+      const roster = (sequenceNumber: number, device: Doc) => call.push(call.link, 'conversation/rosterUpdate', {
+        sequenceNumber, participants: {
+          '8:orgid:bob': { endpoints: { a: audio('inactive'), b: device } },
+          '28:recorder': { endpoints: { c: audio('sendrecv') } },
+        },
+      });
+      await roster(1, { call: {} });
+      await roster(2, audio('sendrecv'));
+      await roster(1, audio('inactive'));
+      assert.equal(call.heldBy(), null);
+      assert.equal(call.share.on, true);
+      await roster(3, audio('inactive'));
+      assert.equal(call.heldBy(), 'Bob');
+      assert.deepEqual(call.share.ended, [{ why: 'held' }]);
+      await roster(4, { call: {} });
+      assert.equal(call.heldBy(), 'Bob');
+      await roster(5, audio('recvonly'));
+      assert.equal(call.heldBy(), null);
+      assert.equal(call.share.on, false);
+    } finally {
+      await call.leave();
+    }
+  });
+
+  test('only an explicit successful audio playback retarget holds the call', async () => {
+    const call = await withBob();
+    try {
+      await call.shares(true);
+      await call.takesOffer();
+      const retarget = (result: Doc) => call.push(call.link, 'call/retargetCompletion', { retargetCompletion: { retargetCompleted: result } });
+      await retarget({ audioBotType: 'audioPlayback' });
+      await retarget({ code: 404, audioBotType: 'audioPlayback' });
+      await retarget({ code: 0 });
+      assert.equal(call.share.on, true);
+      await retarget({ code: 0, audioBotType: 'audioPlayback' });
+      assert.equal(call.heldBy(), 'Bob');
+      assert.deepEqual(call.share.ended, [{ why: 'held' }]);
+    } finally {
+      await call.leave();
+    }
+  });
+
+  test('a meeting marks the held person and leaves our share running', async () => {
+    const call = await inMeeting(true);
+    try {
+      await call.shares(true);
+      await call.roster({ '8:orgid:bob': { details: { displayName: 'Bob' }, endpoints: { a: audio('inactive') } } });
+      assert.deepEqual(call.said.filter(Array.isArray).at(-1), [{ id: '8:orgid:bob', name: 'Bob', muted: true, held: true }]);
+      assert.equal(call.heldBy(), null);
+      assert.equal(call.share.on, true);
+      await call.roster({ '8:orgid:bob': { endpoints: { a: audio('sendrecv') } } });
+      assert.deepEqual(call.said.filter(Array.isArray).at(-1), [{ id: '8:orgid:bob', name: 'Bob', muted: true }]);
+    } finally {
+      await call.leave();
+    }
   });
 
   test("the other side's ends it, and theirs still there does not end one started since", async () => {
