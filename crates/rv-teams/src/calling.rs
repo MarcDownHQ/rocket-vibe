@@ -12,6 +12,7 @@ pub use crate::datachannel::{Source, Wish};
 use crate::frames::Answering;
 
 pub mod hold;
+pub mod transfer;
 
 /// The SDP dialect this client offers first; an answer or a new offer keeps the
 /// one the other side's last offer named, or the call controller ends the call.
@@ -1256,6 +1257,7 @@ mod tests {
     use super::*;
 
     mod hold;
+    mod transfer;
 
     #[test]
     fn answering_a_ring_attaches_then_accepts_under_its_media_leg() {

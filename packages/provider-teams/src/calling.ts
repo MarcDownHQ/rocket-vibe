@@ -1136,7 +1136,7 @@ export type Caller = {
   sdpType?: string;
 };
 
-const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
+export const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
 const fromOf = (c: Caller) => ({ id: c.mri, displayName: c.name, endpointId: c.endpoint, participantId: c.participant, languageId: 'en-us' });
 
 export const holdBody = (c: Caller): Doc => ({
