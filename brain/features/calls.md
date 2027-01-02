@@ -55,6 +55,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 ## Teams
 
+On desktop, choose **Open shared screen in a new window** beside the full-screen button on someone else's presentation. Move or resize the window, zoom in or drag the picture while keeping the call controls in the original window. The same button brings the viewer back to the front. Escape or closing the viewer leaves the call running. The viewer closes when the presentation stops, someone takes over or the call ends (DEC-20270101-d7b863).
+
 To read small text, expand the shared screen. On desktop use the minus, plus and fit buttons, then drag the picture. GPUI and GTK also accept the mouse wheel. SwiftUI accepts a pinch. On mobile, pinch or double-tap the incoming picture, or use the buttons. Drag to move around and double-tap again or choose Fit to see the whole screen. One tap still closes full screen. Zoom affects only your view (DEC-20270101-c1ed79).
 
 If someone is already presenting, choose **Share instead** to replace their screen. On desktop the question follows the app's share picker. On mobile it comes before the system capture prompt. Cancel or dismiss the question to leave the presentation alone. If the presenter changes before you confirm, choose Share again. Stop sharing still works in one step (DEC-20270101-36111a).
