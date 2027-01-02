@@ -1,5 +1,4 @@
-//! A camera or a shared screen alone on the whole display. Escape, a double
-//! click or its button come back; it closes with the picture it shows.
+//! A camera or shared screen shown full screen, or a presentation in its own window.
 
 use std::time::Duration;
 
@@ -11,11 +10,20 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::voice::{VideoSource, VoiceController};
 use rv_desktop::i18n::t;
-use rv_desktop::voice::track_present;
+use rv_desktop::voice::{shared_screen_present, track_present};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Fixed,
+    Follow,
+    Window,
+}
 
 use crate::call_parts::{corner_button, video};
 
 struct Full {
+    mode: Mode,
+    picture: Option<Bounds<Pixels>>,
     voice: VoiceController,
     identity: String,
     source: VideoSource,
@@ -59,7 +67,7 @@ pub fn open(
     };
     let (voice, identity) = (voice.clone(), identity.to_owned());
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        video_view(voice, identity, source, follows, window, cx)
+        video_view(voice, identity, source, if follows { Mode::Follow } else { Mode::Fixed }, window, cx)
     });
     cx.spawn(async move |cx| {
         if let Ok((handle, _)) = opened.await {
@@ -69,11 +77,53 @@ pub fn open(
     .detach();
 }
 
+#[derive(Default)]
+struct Separate {
+    opening: bool,
+    shown: Option<AnyWindowHandle>,
+}
+
+pub fn window_button(voice: &VoiceController, identity: &str, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let key = SharedString::from(format!("share-window-{identity}"));
+    let slot = window.use_keyed_state(key, cx, |_, _| Separate::default());
+    let (voice, identity) = (voice.clone(), identity.to_owned());
+    corner_button("stage-window", IconName::ExternalLink, "call.share_window").right(px(54.)).on_click(
+        move |_, _, cx| {
+            cx.stop_propagation();
+            let shown = slot.read(cx).shown;
+            if slot.read(cx).opening
+                || shown.is_some_and(|handle| handle.update(cx, |_, window, _| window.activate_window()).is_ok())
+            {
+                return;
+            }
+            slot.update(cx, |state, _| state.opening = true);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(920.), px(600.)), cx))),
+                window_min_size: Some(size(px(320.), px(240.))),
+                titlebar: crate::title_bar::options(t("call.shared_screen")),
+                app_owns_titlebar_drag: crate::title_bar::OWNS_DRAG,
+                app_id: Some(rv_desktop::APP_ID.to_owned()),
+                inactive_frame_interval: None,
+                ..Default::default()
+            };
+            let (voice, identity, slot) = (voice.clone(), identity.clone(), slot.clone());
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+                video_view(voice, identity, VideoSource::Screen, Mode::Window, window, cx)
+            });
+            cx.spawn(async move |cx| {
+                let shown = opened.await.ok().map(|(handle, _)| handle);
+                cx.update(|cx| slot.update(cx, |state, _| *state = Separate { opening: false, shown }));
+            })
+            .detach();
+        },
+    )
+}
+
 fn video_view(
     voice: VoiceController,
     identity: String,
     source: VideoSource,
-    follows: bool,
+    mode: Mode,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<Full> {
@@ -83,13 +133,24 @@ fn video_view(
         cx.spawn_in(window, async move |this: WeakEntity<Full>, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(250)).await;
-                if this.update_in(cx, |this, window, cx| this.look(follows, window, cx)).is_err() {
+                if this.update_in(cx, |this, window, cx| this.look(window, cx)).is_err() {
                     return;
                 }
             }
         })
         .detach();
-        Full { voice, identity, source, focus, zoom: 1., pan: Point::default(), drag: None, frame: None }
+        Full {
+            mode,
+            picture: None,
+            voice,
+            identity,
+            source,
+            focus,
+            zoom: 1.,
+            pan: Point::default(),
+            drag: None,
+            frame: None,
+        }
     })
 }
 
@@ -141,9 +202,14 @@ impl Full {
             .child(button("fit", IconName::Maximize, "viewer.fit", 1. / MOST))
     }
 
-    fn look(&mut self, follows: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.voice.snapshot();
-        if track_present(&now, &self.identity, self.source) {
+        let present = if self.mode == Mode::Window {
+            shared_screen_present(&now, &self.identity)
+        } else {
+            track_present(&now, &self.identity, self.source)
+        };
+        if present {
             if self.zoomable() {
                 let frame = self
                     .voice
@@ -156,7 +222,7 @@ impl Full {
             }
             return;
         }
-        match now.participants.iter().find(|p| p.screen).filter(|_| follows && now.ended.is_none()) {
+        match now.participants.iter().find(|p| p.screen).filter(|_| self.mode == Mode::Follow && now.ended.is_none()) {
             Some(sharer) => {
                 self.identity = sharer.identity.clone();
                 self.zoom = 1.;
@@ -176,13 +242,36 @@ impl Render for Full {
         if self.zoomable() {
             viewport.height = (viewport.height - px(56.)).max(px(1.));
         }
-        let room = Bounds::new(Point::default(), viewport);
+        let windowed = self.mode == Mode::Window;
+        let bounds = self.picture.unwrap_or(Bounds::new(Point::default(), viewport));
+        let room = Bounds::new(Point::default(), bounds.size);
         let shown = self.frame.map_or(room, |real| placed(room, real, self.zoom, self.pan));
         self.pan = shown.center() - room.center();
         let picture = div()
             .id("full-picture")
             .w_full()
-            .h(viewport.height)
+            .when(!windowed, |picture| picture.h(viewport.height))
+            .when(windowed, |picture| {
+                let view = cx.weak_entity();
+                let previous = self.picture;
+                picture.h_full().child(
+                    canvas(
+                        move |bounds, _, cx| {
+                            if Some(bounds) != previous {
+                                cx.defer(move |cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.picture = Some(bounds);
+                                        cx.notify();
+                                    });
+                                });
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
             .relative()
             .overflow_hidden()
             .child(
@@ -207,7 +296,7 @@ impl Render for Full {
                         if delta != px(0.) {
                             this.zoom(
                                 if delta > px(0.) { STEP } else { 1. / STEP },
-                                event.position - room.center(),
+                                event.position - bounds.center(),
                                 cx,
                             );
                         }
@@ -227,8 +316,9 @@ impl Render for Full {
                     }))
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.drag = None))
             });
-        div()
+        let content = div()
             .id("full")
+            .when(windowed, |view| view.pb(px(56.)))
             .track_focus(&self.focus)
             .size_full()
             .relative()
@@ -240,9 +330,16 @@ impl Render for Full {
             })
             .child(picture)
             .when(self.zoomable(), |view| view.child(self.controls(cx)))
-            .child(
-                corner_button("full-exit", IconName::Minimize, "voice_session.exit_fullscreen")
-                    .on_click(|_, window, _| window.remove_window()),
-            )
+            .when(!windowed, |view| {
+                view.child(
+                    corner_button("full-exit", IconName::Minimize, "voice_session.exit_fullscreen")
+                        .on_click(|_, window, _| window.remove_window()),
+                )
+            });
+        if windowed {
+            crate::title_bar::titled(t("call.shared_screen"), |_, _| true, content, window).into_any_element()
+        } else {
+            content.into_any_element()
+        }
     }
 }

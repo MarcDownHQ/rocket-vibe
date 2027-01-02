@@ -48,6 +48,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        handle.viewer.close()
         let call = handle.call
         finishMeeting?()
         Task { await call.leave() }
@@ -58,8 +59,50 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
 @MainActor
 @Observable
 private final class CallHandle {
+    let viewer = PresentationWindow()
     var call: JitsiCallSession
     init(_ call: JitsiCallSession) { self.call = call }
+}
+
+@MainActor
+private final class PresentationWindow: NSObject, NSWindowDelegate {
+    private var window: NSWindow?
+    private var presenter: String?
+
+    func show(_ call: JitsiCallSession, member: VoiceMember) {
+        if presenter == member.id, let window {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        close()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = L("call.shared_screen")
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 320, height: 240)
+        window.delegate = self
+        window.center()
+        let video = VoiceVideo(call: call, member: member, screen: true, waiting: member.screenWaiting, zoomable: true)
+            .background(.black)
+            .onExitCommand { [weak window] in window?.close() }
+        window.contentView = NSHostingView(rootView: video)
+        self.window = window
+        presenter = member.id
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func update(_ state: JitsiCallState) {
+        guard let presenter else { return }
+        if state.ended || state.members.first(where: { $0.screen && !$0.local })?.id != presenter { close() }
+    }
+
+    func close() { window?.close() }
+
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil
+        window = nil
+        presenter = nil
+    }
 }
 
 private struct NativeCallView: View {
@@ -159,6 +202,20 @@ private struct NativeCallView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 18))
                         }
                         .expandVideo { expanded = (sharer.id, true) }
+                        .overlay(alignment: .topTrailing) {
+                            if call.isTeams() && !sharer.local {
+                                Button { handle.viewer.show(call, member: sharer) } label: {
+                                    Image(systemName: "rectangle.on.rectangle")
+                                }
+                                .buttonStyle(.borderless)
+                                .padding(8)
+                                .background(Vibe.ink.opacity(0.7), in: Circle())
+                                .padding(.top, 10)
+                                .padding(.trailing, 54)
+                                .help(L("call.share_window"))
+                                .accessibilityLabel(L("call.share_window"))
+                            }
+                        }
                         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Vibe.line, lineWidth: 2))
                         ScrollView {
                             VStack(spacing: 10) {
@@ -251,6 +308,7 @@ private struct NativeCallView: View {
         .onDisappear { tone?.stop(); tone = nil; held?.stop(); held = nil }
         .onReceive(tick) { _ in
             let next = call.state()
+            handle.viewer.update(next)
             if chat == nil, let rid = call.teamsRoom(), let resolved = resolveChat(rid) { chat = resolved }
             let answered = waitForPeer && next.members.contains { !$0.local }
             if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90
@@ -303,6 +361,7 @@ private struct NativeCallView: View {
     private func retry() {
         let previous = call
         guard let next = previous.retryTeams(title: title) else { return }
+        handle.viewer.close()
         handle.call = next
         Task { await previous.leave() }
         state = nil

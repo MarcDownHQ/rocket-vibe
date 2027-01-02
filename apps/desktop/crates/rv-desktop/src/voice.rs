@@ -101,6 +101,11 @@ pub fn video_identity(o: &Occupant) -> String {
     if o.local { LOCAL_PREVIEW.to_owned() } else { o.uid.clone() }
 }
 
+pub fn shared_screen_present(snapshot: &Snapshot, identity: &str) -> bool {
+    snapshot.ended.is_none()
+        && snapshot.participants.iter().find(|p| p.screen && !p.local).is_some_and(|p| p.identity == identity)
+}
+
 /// Whether someone's camera or screen is still there to be shown.
 pub fn track_present(snapshot: &Snapshot, identity: &str, source: VideoSource) -> bool {
     snapshot.ended.is_none()

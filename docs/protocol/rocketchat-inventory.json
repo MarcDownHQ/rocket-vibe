@@ -1841,7 +1841,7 @@
     },
     {
       "file": "apps/desktop/crates/rv-core/src/i18n.rs",
-      "line": 2515,
+      "line": 2517,
       "kind": "endpoint",
       "surface": "rooms.quoted_message"
     },

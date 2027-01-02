@@ -2362,6 +2362,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.ringing", "Sonnerie…", "Ringing…"),
     ("call.forwarded", "Appel transféré", "Call forwarded"),
     ("call.voicemail", "Messagerie vocale", "Voicemail"),
+    ("call.share_window", "Ouvrir le partage dans une autre fenêtre", "Open shared screen in a new window"),
+    ("call.shared_screen", "Écran partagé", "Shared screen"),
     ("call.take_over", "Prendre la main ?", "Take over presenting?"),
     (
         "call.replace_screen",
