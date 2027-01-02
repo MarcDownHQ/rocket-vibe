@@ -180,6 +180,7 @@ private struct NativeCallView: View {
                 }
             }
             Text(status)
+                .multilineTextAlignment(.center)
                 .font(.vibe(13, .bold))
                 .foregroundStyle(state?.connected == true && state?.ended != true ? Vibe.mint : Vibe.muted)
             if state?.ended != true, let state {
@@ -274,6 +275,7 @@ private struct NativeCallView: View {
                         .frame(width: geometry.size.width, height: geometry.size.height)
                     }
                 }
+                holdControls
                 HStack(spacing: 14) {
                     let muted = !(state?.microphone ?? true)
                     let deafened = state?.deafened ?? false
@@ -352,7 +354,7 @@ private struct NativeCallView: View {
             }
             if next.connected && connectedAt == nil { connectedAt = Date() }
             // A two-person call rings back, then ends with the other person: no hold music.
-            let hold = CallSounds.holdMusic(alone: next.alone, ringing: outgoing || waitForPeer || tone != nil)
+            let hold = next.holdLabel == nil && CallSounds.holdMusic(alone: next.alone, ringing: outgoing || waitForPeer || tone != nil)
             if hold != (held != nil) {
                 held?.stop()
                 held = hold ? AVAudioPlayerBox("hold-music") : nil
@@ -364,6 +366,18 @@ private struct NativeCallView: View {
             state = next
             // Hung up here: nothing to show. Lost for good: the reason stays until closed.
             if next.ended && next.endedReason == nil { close() }
+        }
+    }
+
+    @ViewBuilder
+    private var holdControls: some View {
+        if let state, state.holdButton != nil || state.resumeButton != nil || state.backButton != nil {
+            HStack(spacing: 8) {
+                if let label = state.holdButton { Button(label) { call.holdCall() } }
+                if let label = state.resumeButton { Button(label) { call.resumeCall() } }
+                if let label = state.backButton { Button(label) { call.backToCall() } }
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -420,6 +434,7 @@ private struct NativeCallView: View {
 
     private var status: String {
         if let reason = state?.endedReason { return L("call.ended", ["reason": reason]) }
+        if let hold = state?.holdLabel { return hold }
         if state?.reconnecting == true { return L("voice_session.reconnecting") }
         if let progress = state?.progressLabel { return progress }
         guard state?.connected == true, let at = connectedAt else { return L("call.connecting") }

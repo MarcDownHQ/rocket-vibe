@@ -16,7 +16,7 @@ use adw::prelude::*;
 use gtk::glib;
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
-use rv_core::voice::{ConnectionState, NativeCall, Snapshot, VideoSource, VoiceController};
+use rv_core::voice::{ConnectionState, HoldAction, NativeCall, Snapshot, VideoSource, VoiceController};
 use rv_desktop::voice::{Occupant, ShareStrip, call_people, call_status, end_reason, hold_music, video_identity};
 
 use crate::chat::voice::{
@@ -187,6 +187,15 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
     column.append(&sound);
     column.append(&stage);
     column.append(&cards);
+    let hold_row = gtk::Box::builder().halign(gtk::Align::Center).spacing(8).visible(false).build();
+    let hold_buttons = [HoldAction::Hold, HoldAction::Resume, HoldAction::Back].map(|action| {
+        let button = gtk::Button::builder().css_classes(["pill"]).build();
+        let voice = voice.clone();
+        button.connect_clicked(move |_| voice.hold_action(action));
+        hold_row.append(&button);
+        (action, button)
+    });
+    column.append(&hold_row);
     column.append(&bar.row);
     let cancel = gtk::Button::builder()
         .label(t("voice.cancel"))
@@ -392,6 +401,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                         }
                         share.sync(None);
                         sound.set_visible(false);
+                        hold_row.set_visible(false);
                         bar_ref.row.set_visible(false);
                         cancel.set_visible(false);
                         actions.set_visible(true);
@@ -406,6 +416,16 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                 s.connected_at.set(Some(Instant::now()));
             }
             bar_ref.sync(&snapshot);
+            let mut actionable = false;
+            for (action, button) in &hold_buttons {
+                let label = snapshot.hold_button(*action);
+                if let Some(label) = label {
+                    actionable = true;
+                    button.set_label(label);
+                }
+                button.set_visible(label.is_some());
+            }
+            hold_row.set_visible(actionable);
             share.sync(ShareStrip::of(&snapshot));
             if let Some(label) = snapshot.screen_sound_action().filter(|_| is_teams) {
                 sound.set_label(label);

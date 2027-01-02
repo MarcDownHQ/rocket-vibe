@@ -1272,6 +1272,9 @@ async fn local_hold_stops_sharing_before_using_the_latest_leg_and_only_resumes_o
     call.asked("/placed/resume", 1).await;
     let live = call.phase(HoldPhase::Live).await;
     assert!(!live.local_hold && !live.microphone && !live.sharing);
+    assert_eq!(live.share_refusal(), Some("call.hold_share_stopped"));
+    assert!(live.hold_button(HoldAction::Hold).is_some());
+    assert!(live.hold_button(HoldAction::Resume).is_none());
     assert!(call.never_asked("/placed/hold"));
     assert_eq!(call.asks_for("/moved/hold"), 1);
     assert_eq!(call.asks_for("/placed/resume"), 1);
@@ -1313,9 +1316,15 @@ async fn local_hold_refusals_keep_media_closed_until_back_or_a_successful_resume
     .await;
     call.shares("screen:waiting").await;
     call.hold(&placed).await;
-    assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);
+    let refused = call.phase(HoldPhase::HoldFailed).await;
+    assert!(refused.local_hold);
+    assert_eq!(refused.share_notice().as_deref(), Some(rv_core::i18n::t("call.hold_share_stopped")));
     call.voice.hold_action(HoldAction::Back);
-    assert!(!call.phase(HoldPhase::Live).await.local_hold);
+    let live = call.phase(HoldPhase::Live).await;
+    assert!(!live.local_hold);
+    assert_eq!(live.share_notice(), refused.share_notice());
+    call.voice.dismiss_share_notice();
+    assert!(call.voice.snapshot().share_notice().is_none());
     call.voice.screens().await.unwrap();
     call.voice.hold_action(HoldAction::Hold);
     assert!(call.phase(HoldPhase::HoldFailed).await.local_hold);

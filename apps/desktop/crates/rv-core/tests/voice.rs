@@ -134,7 +134,7 @@ async fn a_local_hold_cancels_pending_shares_and_preserves_the_latest_mute_and_d
     voice.set_call_held(true).await.unwrap();
     let held = voice.snapshot();
     assert!(held.local_hold && !held.sharing && !held.microphone && !held.deafened);
-    assert_eq!(held.share_refusal(), Some("voice_share.held"));
+    assert_eq!(held.share_refusal(), Some("call.hold_share_stopped"));
     assert_eq!(held.call_controls(), (false, false));
     assert!(voice.prepare_screen_share(None, None, None).is_none());
     voice.set_camera(true).await;

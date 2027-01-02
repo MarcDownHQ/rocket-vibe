@@ -361,6 +361,9 @@ impl ShareStrip {
 
 /// A call's state in words: its length once someone else is there.
 pub fn call_status(snapshot: &Snapshot, connected_at: Option<Instant>) -> String {
+    if let Some(label) = snapshot.hold_label() {
+        return label;
+    }
     if snapshot.state != ConnectionState::Reconnecting
         && let Some(label) = snapshot.progress_label()
     {
@@ -532,6 +535,58 @@ mod tests {
             participants: people.iter().map(|(id, local)| person(id, *local)).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn only_a_connected_pair_with_a_hold_action_shows_hold() {
+        use rv_core::voice::{CallHold, HoldAction, HoldPhase};
+        let mut call = connected(&[("me", true), ("bob", false)]);
+        assert_eq!(call.hold_button(HoldAction::Hold), None);
+        call.call_hold = Some(CallHold { phase: HoldPhase::Live, since: None, share_ended: false, can_hold: true });
+        assert_eq!(call.hold_button(HoldAction::Hold), Some(t("call.hold")));
+        assert_eq!(call.hold_label(), None);
+        call.state = ConnectionState::Reconnecting;
+        assert_eq!(call.hold_button(HoldAction::Hold), None);
+        assert_eq!(call_status(&call, None), t("voice_session.reconnecting"));
+    }
+
+    #[test]
+    fn hold_actions_and_recovery_follow_the_confirmed_state() {
+        use rv_core::voice::{CallHold, HoldAction, HoldPhase};
+        let mut call = connected(&[("me", true), ("bob", false)]);
+        call.room = Some("Bob".into());
+        call.local_hold = true;
+        call.call_video = Some((true, true));
+        let buttons = |s: &Snapshot| [HoldAction::Hold, HoldAction::Resume, HoldAction::Back].map(|a| s.hold_button(a));
+        let state = |phase, can_hold| Some(CallHold { phase, can_hold, since: None, share_ended: false });
+        call.call_hold = state(HoldPhase::Holding, false);
+        assert_eq!(call_status(&call, None), t("call.holding"));
+        assert_eq!(buttons(&call), [None, Some(t("call.resume")), None]);
+        assert_eq!(call.call_controls(), (false, false));
+        call.call_hold = state(HoldPhase::HoldFailed, true);
+        let back = Some(t("call.hold_back"));
+        let retry = Some(t("call.hold_retry"));
+        assert_eq!(call_status(&call, None), tf("call.hold_failed", &[("name", "Bob")]));
+        assert_eq!(buttons(&call), [retry, None, back]);
+        call.call_hold = state(HoldPhase::HoldFailed, false);
+        assert_eq!(buttons(&call), [None, None, back]);
+        call.call_hold = state(HoldPhase::Held, false);
+        call.call_hold.as_mut().unwrap().since = Some(Instant::now() - std::time::Duration::from_secs(65));
+        assert!(call_status(&call, None).contains("1:0"));
+        assert_eq!(buttons(&call), [None, Some(t("call.resume")), None]);
+        call.call_hold = state(HoldPhase::Resuming, false);
+        assert_eq!(call_status(&call, None), t("call.resuming"));
+        assert_eq!(buttons(&call), [None; 3]);
+        call.call_hold = state(HoldPhase::ResumeFailed, false);
+        call.state = ConnectionState::Reconnecting;
+        assert_eq!(call_status(&call, None), t("call.resume_failed"));
+        assert_eq!(buttons(&call), [None, retry, None]);
+        call.call_hold = state(HoldPhase::Replaced, false);
+        assert_eq!(call_status(&call, None), t("call.hold_replaced"));
+        assert_eq!(buttons(&call), [None, None, back]);
+        call.ended = Some(Ended::Left);
+        assert_eq!(buttons(&call), [None; 3]);
+        assert_eq!(call.hold_label(), None);
     }
 
     #[test]
