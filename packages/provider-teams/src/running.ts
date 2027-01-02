@@ -497,7 +497,9 @@ class RunningCall {
   private keepEvery = keepAliveMs(null);
   private keepFailures = 0;
   private checkNumber = 0;
-  private readonly roster = new Map<string, { name: string; muted: boolean }>();
+  private readonly roster = new Map<string, { name: string; muted: boolean; held: boolean }>();
+  private held: 'offer' | 'service' | null = null;
+  private readonly direct: boolean;
   private readonly order = new RosterOrder();
   private readonly sources = new Map<string, Source[]>();
   private readonly retired = new RetiredScreens();
@@ -546,6 +548,7 @@ class RunningCall {
     this.mediaLeg = taken.mediaLeg ?? null;
     this.invited = taken.invited ?? 0;
     this.other = taken.other ?? null;
+    this.direct = !taken.layout.group && this.invited <= 1;
     this.handover = taken.handover ?? null;
     this.left = taken.left;
   }
@@ -553,6 +556,7 @@ class RunningCall {
   start(): void {
     const { engine } = this;
     engine.lastParticipant?.(false);
+    engine.remoteHold?.(null);
     const subscribe = this.link('subscribe');
     if (subscribe !== null) void this.holdLease(subscribe);
     const metadata = this.link('updateEndpointMetadata');
@@ -571,7 +575,7 @@ class RunningCall {
         if (now.screen !== this.sentNow.screen && (now.screen || !this.shareEnded)) this.record?.step('own share', now.screen ? 'asked' : 'stopped here');
         this.shareEnded = false;
         this.sentNow = now;
-        this.step(() => this.tell());
+        this.step(() => now.screen && this.held !== null ? this.endShare({ why: 'held' }) : this.tell());
       }) ?? (() => {}),
       engine.spoken?.(() => this.step(() => this.speak(false))) ?? (() => {}),
       engine.media?.((news) => {
@@ -736,11 +740,24 @@ class RunningCall {
     await this.endShare({ why: 'refused' });
   }
 
+  private oneToOne(): boolean {
+    return (this.direct || this.other !== null) && [...this.roster.keys()].filter((id) => !isBot(id)).length <= 1;
+  }
+
+  private async remoteHold(held: 'offer' | 'service' | null): Promise<void> {
+    if (held !== null && (!this.answered || !this.oneToOne())) return;
+    this.held = held;
+    const person = [...this.roster].find(([id]) => !isBot(id));
+    this.engine.remoteHold?.(held === null ? null : person?.[1].name ?? '');
+    if (held !== null && sendingOf(this.engine).screen) await this.endShare({ why: 'held' });
+  }
+
   /** Ends this side's share when the `offer` holds the call or, in a call with one person, brings their screen; a group call's roster tells the latter. */
   private async yieldShare(offer: string, next: Layout): Promise<void> {
+    if (onHold(offer)) return this.remoteHold('offer');
+    if (this.held === 'offer' && !next.group) await this.remoteHold(null);
     if (!sendingOf(this.engine).screen) return;
     const shown = (layout: Layout) => screenStreams(layout).some((stream) => !this.retired.hides(stream));
-    if (onHold(offer)) return this.endShare({ why: 'held' });
     if (next.group || !shown(next) || shown(this.layout)) return;
     const name = this.roster.get(otherSide([...this.roster.keys()], this.other))?.name;
     await this.endShare({ why: 'taken', name: name || null });
@@ -1024,7 +1041,8 @@ class RunningCall {
 
   /** Everyone listed, and whoever's video is shown without being so. */
   private async showMembers(): Promise<void> {
-    const members = [...this.roster].map(([id, { name, muted }]) => ({ id, name, muted }));
+    const meeting = !this.oneToOne();
+    const members = [...this.roster].map(([id, { name, muted, held }]) => ({ id, name, muted, ...(meeting && held ? { held: true } : {}) }));
     const unlisted = this.group === null ? this.shown.find(({ member }) => !this.roster.has(member)) : undefined;
     if (unlisted !== undefined) members.push({ id: unlisted.member, name: '', muted: false });
     const now = JSON.stringify(members);
@@ -1130,6 +1148,9 @@ class RunningCall {
         this.record?.step('new offer', event.crossed ? 'crossed another one' : 'refused by Teams');
         return this.withdraw(event.crossed);
       case 'roster': return this.takeRoster(event);
+      case 'retargeted':
+        if (event.playback) await this.remoteHold('service');
+        return;
       case 'progress':
         if (!this.answered && !this.layout.group) {
           this.record?.step('progress', event.status);
@@ -1288,6 +1309,7 @@ class RunningCall {
     if (changes === null) return;
     const company = () => [...this.roster.keys()].some((id) => !isBot(id));
     const before = company();
+    let audio: boolean | undefined;
     if (event.full) {
       const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
       for (const mri of [...this.roster.keys()]) if (!named.has(mri.toLowerCase())) { this.roster.delete(mri); this.sources.delete(mri); }
@@ -1304,7 +1326,10 @@ class RunningCall {
         this.retired.roster(this.sources.get(change.mri) ?? [], change.sources, screenStreams(this.layout));
         if (!shares(this.sources.get(change.mri) ?? []) && shares(change.sources)) taker = change;
         this.sources.set(change.mri, change.sources);
-        this.roster.set(change.mri, { name: change.name, muted: change.muted });
+        const previous = this.roster.get(change.mri);
+        const held = isBot(change.mri) ? undefined : change.audioHeld;
+        if (held !== undefined) audio = held;
+        this.roster.set(change.mri, { name: change.name || previous?.name || '', muted: change.muted, held: held ?? previous?.held ?? false });
       } else {
         this.sources.delete(change.mri);
         this.roster.delete(change.mri);
@@ -1313,6 +1338,9 @@ class RunningCall {
     if (theirs() !== shared) this.record?.step('their share', shared ? 'over' : 'announced');
     if (this.done) return;
     const after = company();
+    if (!this.oneToOne() || (before && !after)) {
+      if (this.held !== null) await this.remoteHold(null);
+    } else if (audio !== undefined) await this.remoteHold(audio ? 'service' : null);
     if (before !== after && this.answered && this.other !== null && this.layout.group) this.engine.lastParticipant?.(!after);
     if (taker !== null && sendingOf(this.engine).screen) {
       // Both told of at once: each side alone comes to the same one.

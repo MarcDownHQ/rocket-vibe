@@ -426,7 +426,7 @@ impl Render for CallView {
         let on: OnControl = Rc::new(move |control, at, window, cx| {
             let _ = view.update(cx, |view, cx| view.press(control, at, window, cx));
         });
-        let (camera, screen) = self.snapshot.call_video.unwrap_or((false, false));
+        let (camera, screen) = self.snapshot.call_controls();
         let mut shown = vec![Control::Microphone, Control::Menu, Control::Deafen];
         shown.extend(camera.then_some(Control::Camera));
         shown.extend(screen.then_some(Control::Screen));

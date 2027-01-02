@@ -413,7 +413,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
             } else {
                 sound.set_visible(false);
             }
-            let (camera, screen) = snapshot.call_video.unwrap_or((false, false));
+            let (camera, screen) = snapshot.call_controls();
             bar_ref.camera.set_visible(camera);
             bar_ref.screen.set_visible(screen);
             let people = call_people(&snapshot, |id| names.name(id));

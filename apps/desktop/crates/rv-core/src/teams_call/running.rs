@@ -353,6 +353,7 @@ fn other_side(roster: &BTreeMap<String, Person>, other: Option<&Other>) -> Strin
 
 struct Person {
     name: String,
+    held: bool,
     muted: bool,
 }
 
@@ -420,6 +421,7 @@ struct Live<'a> {
     /// The answer a ringing client prepared before its person picked up.
     early: Option<String>,
     lobby: bool,
+    held_by_offer: bool,
     roster: BTreeMap<String, Person>,
     taken: calling::Roster,
     sources: BTreeMap<String, Vec<Source>>,
@@ -734,6 +736,7 @@ impl<'a> Live<'a> {
             handover,
             early: None,
             lobby: false,
+            held_by_offer: false,
             roster: BTreeMap::new(),
             taken: calling::Roster::default(),
             sources: BTreeMap::new(),
@@ -774,6 +777,7 @@ impl<'a> Live<'a> {
 
     async fn start(&mut self) {
         self.voice.last_participant(false);
+        self.voice.remote_hold(None);
         if let Some(link) = self.link("updateEndpointMetadata") {
             let body = calling::endpoint_metadata(&self.identity.caller());
             let told = self.teams.service.calling_put(&link, &self.identity.chain, &body).await;
@@ -1031,16 +1035,48 @@ impl<'a> Live<'a> {
         self.voice.end_share(ShareEnd::Refused).await;
     }
 
+    fn one_to_one(&self) -> bool {
+        self.other.is_some() && self.roster.keys().filter(|id| !crate::teams::translate::bot(id)).nth(1).is_none()
+    }
+
+    async fn remote_hold(&mut self, held: bool, by_offer: bool) {
+        if held && (!self.answered || !self.one_to_one()) {
+            return;
+        }
+        self.held_by_offer = held && by_offer;
+        let label = held.then(|| {
+            let id = other_side(&self.roster, self.other.as_ref());
+            let name = if crate::teams::translate::bot(&id) {
+                self.other.as_ref().and_then(|other| other.name.clone())
+            } else {
+                self.name_of(&id)
+            };
+            name.map_or_else(
+                || crate::i18n::t("call.held").to_owned(),
+                |name| crate::i18n::tf("call.heldBy", &[("name", &name)]),
+            )
+        });
+        self.voice.remote_hold(label);
+        if held {
+            self.voice.end_share(ShareEnd::Held).await;
+        }
+    }
+
     /// Ends this side's share when the `offer` holds the call or, in a call with
     /// one person, brings their screen; a group call's roster tells the latter.
-    async fn give_way(&self, offer: &str, next: &sdp::Layout) {
+    async fn give_way(&mut self, offer: &str, next: &sdp::Layout) {
+        if sdp::on_hold(offer) {
+            self.remote_hold(true, true).await;
+            return;
+        }
+        if self.held_by_offer && !next.is_group() {
+            self.remote_hold(false, false).await;
+        }
         if !self.voice.snapshot().sharing {
             return;
         }
         let shown = |layout: &sdp::Layout| screen_streams(layout).iter().any(|stream| !self.retired.hides(stream));
-        if sdp::on_hold(offer) {
-            self.voice.end_share(ShareEnd::Held).await;
-        } else if !next.is_group() && shown(next) && !shown(&self.layout) {
+        if !next.is_group() && shown(next) && !shown(&self.layout) {
             self.voice.end_share(ShareEnd::Taken(self.name_of(&other_side(&self.roster, self.other.as_ref())))).await;
         }
     }
@@ -1085,9 +1121,14 @@ impl<'a> Live<'a> {
 
     /// Everyone listed, and whoever's video is shown without being so.
     async fn show_members(&mut self) {
+        let meeting = !self.one_to_one();
         let listed = self.roster.iter().map(|(id, person)| RemoteMember {
             id: id.clone(),
-            name: person.name.clone(),
+            name: if person.held && meeting {
+                crate::i18n::tf("call.memberHeld", &[("name", &person.name)])
+            } else {
+                person.name.clone()
+            },
             muted: person.muted,
         });
         let unlisted = self.shown.iter().map(|video| &video.member).find(|id| !self.roster.contains_key(*id));
@@ -1319,7 +1360,10 @@ impl<'a> Live<'a> {
             CallEvent::Accepted { .. } => self.accepted(event).await,
             CallEvent::Relinked(links) => self.take_links(links).await,
             CallEvent::Wishes { sequence, wishes } => self.wished(sequence, wishes).await,
-            CallEvent::Retargeted { ok } => {
+            CallEvent::Retargeted { ok, playback } => {
+                if playback {
+                    self.remote_hold(true, false).await;
+                }
                 if debugging() || !ok {
                     eprintln!("teams call: moved to the new connection: {}", if ok { "done" } else { "refused" });
                 }
@@ -1537,6 +1581,7 @@ impl<'a> Live<'a> {
         };
         let company = |roster: &BTreeMap<String, Person>| roster.keys().any(|id| !crate::teams::translate::bot(id));
         let before = company(&self.roster);
+        let mut audio = None;
         if let Some(named) = members {
             let kept = |mri: &String, named: &HashSet<String>| named.contains(&mri.to_ascii_lowercase());
             self.roster.retain(|mri, _| kept(mri, &named));
@@ -1557,13 +1602,34 @@ impl<'a> Live<'a> {
                     taker = Some((change.mri.clone(), change.name.clone()));
                 }
                 self.sources.insert(change.mri.clone(), change.sources);
-                self.roster.insert(change.mri, Person { name: change.name, muted: change.muted });
+                let person = self.roster.entry(change.mri.clone()).or_insert_with(|| Person {
+                    name: String::new(),
+                    muted: false,
+                    held: false,
+                });
+                if !change.name.is_empty() {
+                    person.name = change.name;
+                }
+                person.muted = change.muted;
+                if !crate::teams::translate::bot(&change.mri)
+                    && let Some(held) = change.audio_held
+                {
+                    person.held = held;
+                    audio = Some(held);
+                }
             } else {
                 self.sources.remove(&change.mri);
                 self.roster.remove(&change.mri);
             }
         }
         let after = company(&self.roster);
+        if !self.one_to_one() || (before && !after) {
+            if self.other.is_some() && self.voice.snapshot().remote_hold.is_some() {
+                self.remote_hold(false, false).await;
+            }
+        } else if let Some(held) = audio {
+            self.remote_hold(held, false).await;
+        }
         if before != after && self.answered && self.other.is_some() && self.layout.is_group() {
             self.voice.last_participant(!after);
         }
@@ -1655,7 +1721,7 @@ mod tests {
     fn the_other_sides_videos_are_theirs_whatever_the_list_says() {
         let bob = Other { mri: Some("8:orgid:bob".into()), name: Some("Bob".into()) };
         let whose = |listed: &[&str], other: Option<&Other>| {
-            let person = |mri: &&str| (mri.to_string(), Person { name: String::new(), muted: false });
+            let person = |mri: &&str| (mri.to_string(), Person { name: String::new(), muted: false, held: false });
             other_side(&listed.iter().map(person).collect(), other)
         };
         assert_eq!(whose(&[], Some(&bob)), "8:orgid:bob");

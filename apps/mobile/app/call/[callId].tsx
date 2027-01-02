@@ -180,6 +180,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
   const outgoing = useRef(false);
   const [progress, setProgress] = useState<CallProgress | null>(null);
   const [aloneIn, setAloneIn] = useState<string | null>(null);
+  const [held, setHeld] = useState<RemoteHold | null>(null);
   const [native, setNative] = useState(false);
   const [replacement, setReplacement] = useState<{ id: string; title: string; room: string } | null>(null);
   const activeId = replacement?.id ?? callId;
@@ -290,7 +291,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
         setProgress(null);
         const engine: ExternalCallEngine = {
           progress: (status) => { if (call.alive) setProgress(status); },
-          lastParticipant: (alone) => { if (call.alive && voice.snapshot().room === callId) setAloneIn(alone ? callId : null); },
+          ...externalRoster(voice, call, callId, t, setAloneIn, setHeld),
           start: async (identity, options) => {
             offered = new Promise((resolve) => {
               const sub = voice.addListener('localOffer', ({ sdp }) => resolve(sdp));
@@ -307,7 +308,6 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
           },
           answer: (sdp) => voice.remoteAnswer(sdp),
           answerOffer: (sdp, renewal) => voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null),
-          roster: (members) => voice.remoteRoster(members),
           ended: (reason) => voice.remoteEnded(reason),
           left: () => callOver(voice, callId),
           ...externalVideo(voice),
@@ -385,7 +385,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       try {
         await requestMicrophone();
         if (incoming && (!call.alive || !answering || !teamsRings.take(incoming, answering, room))) return 'over';
-        const engine = answeringEngine(voice, call, callId, title, setAloneIn);
+        const engine = answeringEngine(voice, call, callId, title, t, setAloneIn, setHeld);
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
         if (leftHere(failure)) throw failure;
@@ -501,7 +501,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       const release = callLink.hold();
       const name = ring.callerName || t('call.videoCall');
       try {
-        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, setAloneIn, activeId)));
+        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, t, setAloneIn, setHeld, activeId)));
         if (!next.alive) return;
         outgoing.current = false;
         setProgress(null);
@@ -575,7 +575,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
           retry={again && { label: t(again.label), run: () => repeat(again.room, replacement?.title ?? title, !!replacement) }}
           link={replacement ? null : teamsLink} />
       ) : native ? (
-        <NativeCall key={activeId} c={c} client={client} progress={progress} lastParticipant={aloneIn === activeId} snapshot={current} onClose={finish} />
+        <NativeCall key={activeId} c={c} client={client} progress={progress} lastParticipant={aloneIn === activeId} heldBy={held?.id === activeId ? held.name : null} snapshot={current} onClose={finish} />
       ) : over ? (
         <EndedCall c={c} reason="cancelled" onClose={finish} />
       ) : error !== null ? (
@@ -705,18 +705,33 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
   };
 }
 
-function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, setAloneIn: (id: string | null) => void, replacing?: string): ExternalCallEngine {
+type RemoteHold = { id: string; name: string };
+type SetHeld = (held: RemoteHold | null) => void;
+
+function externalRoster(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, t: T,
+  setAloneIn: (id: string | null) => void, setHeld: SetHeld): Pick<ExternalCallEngine, 'roster' | 'lastParticipant' | 'remoteHold'> {
+  const current = () => call.alive && voice.snapshot().room === callId;
+  return {
+    lastParticipant: (alone) => { if (current()) setAloneIn(alone ? callId : null); },
+    remoteHold: (name) => { if (current()) setHeld(name === null ? null : { id: callId, name }); },
+    roster: (members) => voice.remoteRoster(members.map(({ id, name, muted, held }) => ({
+      id, muted, name: held ? t('call.memberHeld', { name }) : name,
+    }))),
+  };
+}
+
+function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, t: T,
+  setAloneIn: (id: string | null) => void, setHeld: SetHeld, replacing?: string): ExternalCallEngine {
   return {
     start: async (identity, options) => {
       const media = { ...externalMedia(options), replacing };
       if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, media), replacing)) throw new Error('voice_unavailable');
       vetShares(voice, callId);
     },
-    lastParticipant: (alone) => { if (call.alive && voice.snapshot().room === callId) setAloneIn(alone ? callId : null); },
+    ...externalRoster(voice, call, callId, t, setAloneIn, setHeld),
     offer: () => Promise.reject(new Error('answering')),
     answer: (sdp) => voice.remoteAnswer(sdp),
     answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
-    roster: (members) => voice.remoteRoster(members),
     ended: (reason) => voice.remoteEnded(reason),
     left: () => callOver(voice, callId),
     ...externalVideo(voice),
@@ -799,7 +814,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
  * screen only where the provider takes them. A lost call shows "Reconnecting…"
  * while the engine joins again; one that ends stays on screen with the reason.
  */
-function NativeCall({ c, client, progress, lastParticipant, snapshot, onClose }: { lastParticipant: boolean; progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
+function NativeCall({ c, client, progress, lastParticipant, heldBy, snapshot, onClose }: { heldBy: string | null; lastParticipant: boolean; progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
   // A provider that gives only ids (a Slack huddle): each name read once.
   const [volume, setVolume] = useState(1);
   const [noise, setNoise] = useState(true);
@@ -849,6 +864,8 @@ function NativeCall({ c, client, progress, lastParticipant, snapshot, onClose }:
     deafened: p.deafened === true, local: false, camera: p.camera === true, screen: p.screen === true, mutedHere: false,
   }));
   const sends = callSends(snapshot);
+  const connected = lastParticipant ? t('call.lastParticipant') : heldBy === null ? t('voice.connected')
+    : heldBy ? t('call.heldBy', { name: heldBy }) : t('call.held');
   const toggleShare = () => {
     const voice = VoiceNative;
     if (!voice) return;
@@ -877,7 +894,7 @@ function NativeCall({ c, client, progress, lastParticipant, snapshot, onClose }:
   return (
     <View style={styles.full}>
       <Text style={[styles.status, { color: snapshot.state === 'connected' ? c.online : c.dimmed }]}>
-        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? (lastParticipant ? t('call.lastParticipant') : t('voice.connected'))}
+        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? connected}
       </Text>
       <SharingBanner c={c} engine={snapshot} onStop={() => void VoiceNative?.stopScreenShare()} />
       {sharer !== undefined && VoiceVideoView !== null ? (
@@ -918,7 +935,7 @@ function NativeCall({ c, client, progress, lastParticipant, snapshot, onClose }:
           <ControlButton c={c} label={snapshot.camera ? t('voice.cameraOff') : t('voice.camera')} icon="camera-web" active={snapshot.camera === true}
             onPress={() => void toggleCamera(snapshot.camera === true, t)} />
         )}
-        {sends.screen && (
+        {sends.screen && heldBy === null && (
           <ControlButton c={c} label={snapshot.sharing ? t('voice.stopScreen') : t('voice.shareScreen')} icon="video-display" active={snapshot.sharing === true}
             onPress={toggleShare} />
         )}

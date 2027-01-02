@@ -198,7 +198,7 @@ describe('Teams calling', () => {
       ] } } } },
       '8:orgid:b': { details: { displayName: 'Bo' }, endpoints: {} },
     } } }), { kind: 'roster', changes: [
-      { mri: '8:orgid:a', name: 'Ana', present: true, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }], version: null, muted: false, serverMuted: false, endpoints: ['x'] },
+      { mri: '8:orgid:a', name: 'Ana', present: true, audioHeld: false, sources: [{ id: 415, screen: false, live: true }, { id: 425, screen: true, live: false }], version: null, muted: false, serverMuted: false, endpoints: ['x'] },
       { mri: '8:orgid:b', name: 'Bo', present: false, sources: [], version: null, muted: false, serverMuted: false, endpoints: [] },
     ], sequence: null, full: false });
   });

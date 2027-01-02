@@ -176,8 +176,8 @@ impl JitsiCallSession {
             camera: snapshot.camera,
             sharing: snapshot.sharing,
             sharing_live: self.teams.is_some() && snapshot.sharing_live(),
-            can_camera: snapshot.call_video.is_some_and(|(camera, _)| camera),
-            can_screen: snapshot.call_video.is_some_and(|(_, screen)| screen),
+            can_camera: snapshot.call_controls().0,
+            can_screen: snapshot.call_controls().1,
             members: snapshot
                 .participants
                 .iter()

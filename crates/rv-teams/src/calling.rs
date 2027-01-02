@@ -272,6 +272,7 @@ pub enum CallEvent {
     },
     Retargeted {
         ok: bool,
+        playback: bool,
     },
     /// Another call takes this one's place (`call/replacement`): someone merged it
     /// into theirs, or moved it. Answered at once, without ringing.
@@ -360,6 +361,7 @@ pub struct RosterChange {
     pub name: String,
     pub present: bool,
     pub details_only: bool,
+    pub audio_held: Option<bool>,
     /// The cameras and screens its endpoints have, sending or not (a group call's).
     pub sources: Vec<Source>,
     pub muted: bool,
@@ -418,6 +420,24 @@ fn sources(endpoint: &Value) -> Vec<Source> {
         .collect()
 }
 
+fn audio_held(live: &[(&String, &Value)]) -> Option<bool> {
+    let mut all_inactive = !live.is_empty();
+    for (_, endpoint) in live {
+        let streams = endpoint.pointer("/call/mediaStreams").and_then(Value::as_array);
+        let mut audio =
+            streams.into_iter().flatten().filter(|s| s.get("type").and_then(Value::as_str) == Some("audio")).peekable();
+        all_inactive &= audio.peek().is_some();
+        for stream in audio {
+            match stream.get("direction").and_then(Value::as_str) {
+                Some("sendrecv" | "sendonly" | "recvonly") => return Some(false),
+                Some("inactive") => {}
+                _ => all_inactive = false,
+            }
+        }
+    }
+    all_inactive.then_some(true)
+}
+
 fn server_muted(endpoint: &Value) -> bool {
     endpoint.pointer("/call/mediaStreams").and_then(Value::as_array).is_some_and(|streams| {
         let mut audio = streams.iter().filter(|s| s.get("type").and_then(Value::as_str) == Some("audio")).peekable();
@@ -462,6 +482,7 @@ fn roster_update(body: &Value) -> Option<RosterUpdate> {
                 name: entry.pointer("/details/displayName").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 present: !live.is_empty(),
                 details_only: !gone && entry.get("endpoints").is_none(),
+                audio_held: audio_held(&live),
                 sources: live.iter().flat_map(|(_, e)| sources(e)).collect(),
                 muted: !live.is_empty() && live.iter().all(|(_, e)| muted(e)),
                 server_muted: !live.is_empty() && live.iter().all(|(_, e)| server_muted(e)),
@@ -596,8 +617,10 @@ pub fn call_event(envelope: &Value) -> CallEvent {
         .or_else(|| body.get("retargetCompleted"))
         .or_else(|| url.contains("/retargetCompletion").then_some(&body))
     {
-        let code = ["/retargetCompleted/code", "/code"].iter().find_map(|p| done.pointer(p)).and_then(Value::as_i64);
-        return CallEvent::Retargeted { ok: code.is_none_or(|c| c == 0) };
+        let result = done.get("retargetCompleted").unwrap_or(done);
+        let ok = result.get("code").and_then(Value::as_i64) == Some(0);
+        let playback = ok && result.get("audioBotType").and_then(Value::as_str) == Some("audioPlayback");
+        return CallEvent::Retargeted { ok, playback };
     }
     if let Some(failure) = body.get("mediaNegotiationFailure") {
         let debug = body.get("debugContent").map(Value::to_string).unwrap_or_default();
@@ -1425,6 +1448,7 @@ mod tests {
                         mri: "8:orgid:a".into(),
                         name: "Ana".into(),
                         present: true,
+                        audio_held: Some(false),
                         sources: vec![
                             Source { id: 415, screen: false, live: true },
                             Source { id: 425, screen: true, live: false },
@@ -1751,8 +1775,8 @@ mod tests {
         );
         let done =
             |code: u64| call_event(&json!({"body": {"retargetCompletion": {"retargetCompleted": {"code": code}}}}));
-        assert_eq!(done(0), CallEvent::Retargeted { ok: true });
-        assert_eq!(done(500), CallEvent::Retargeted { ok: false });
+        assert_eq!(done(0), CallEvent::Retargeted { ok: true, playback: false });
+        assert_eq!(done(500), CallEvent::Retargeted { ok: false, playback: false });
     }
 
     #[test]
