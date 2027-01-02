@@ -1738,6 +1738,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_connected_accepted_local_picture_is_live() {
+        let mut call = Snapshot {
+            state: ConnectionState::Connected,
+            sharing: true,
+            participants: vec![person("me", true), Participant { screen: true, ..person("peer", false) }],
+            ..Default::default()
+        };
+        call.share_accepted = true;
+        assert!(!call.sharing_live());
+        call.share_accepted = false;
+        call.participants[0].screen = true;
+        assert!(!call.sharing_live());
+        call.share_accepted = true;
+        assert!(call.sharing_live());
+        call.state = ConnectionState::Reconnecting;
+        assert!(!call.sharing_live());
+        call.state = ConnectionState::Connected;
+        call.sharing = false;
+        assert!(!call.sharing_live());
+        call.sharing = true;
+        call.ended = Some(Ended::Left);
+        assert!(!call.sharing_live());
+    }
+
     #[tokio::test]
     async fn a_first_share_can_start_while_connecting_but_a_takeover_must_wait() {
         let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
