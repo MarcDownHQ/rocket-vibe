@@ -650,7 +650,17 @@ Built (desktop):
   `updateEndpointMetadata` and, once accepted, registers on `links.callLeg`
   (`{callAcceptanceAcknowledgement, callParticipantUpdate}`, both the same links). With these a call with a
   person ran 3 minutes with no loss.
-- **Hold and resume** are Teams' renegotiations: `call/mediaRenegotiation/` pushes `mediaNegotiation
+- **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
+  inactive audio on every device of the remote person as a hold. Any active audio
+  stream clears it. Missing directions, mute and bot updates give no evidence of a hold.
+  They also recognize a successful `retargetCompleted` with explicit code 0 and
+  `audioBotType` equal to `audioPlayback`. Both signals are covered by simulated
+  callbacks and await verification on Teams. They stop the outgoing share and hide
+  its control until resume. A meeting member's hold only changes the roster label.
+- **Hold and resume by offer**. An all-inactive offer in a one-to-one call also
+  indicates a hold. A new active direct offer clears that indication. On the media
+  server the roster can signal a hold even while media sections stay active.
+  `call/mediaRenegotiation/` pushes `mediaNegotiation
   {mediaContent {blob, mediaLegId}, links {mediaAnswer}}`, answered by a `mediaAnswer` POST. **Teams
   renumbers the audio section's `a=mid` in such an offer**, which libwebrtc refuses ("The order of m-lines in
   subsequent offer doesn't match"): the offer goes to the sidecar (`Command::RemoteOffer`, `Event::LocalAnswer`)

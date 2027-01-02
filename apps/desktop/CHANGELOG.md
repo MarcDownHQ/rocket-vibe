@@ -9,6 +9,8 @@ section here.
 
 ### Added
 
+- When someone puts you on hold in a one-to-one Teams call, the call shows who did it and stops your screen share. Choose Share again after you resume. In a meeting, a participant on hold is marked in the list and your share continues.
+
 - In a one-to-one call that Teams moves to a media server, the call now tells you when you're the only person left. You can stay connected and wait for someone to rejoin.
 
 - In Teams, sharing a whole display now asks the desktop to minimize the call window by default. You can turn this off for each share. On Wayland, minimizing is opt-in before the system picker opens.
