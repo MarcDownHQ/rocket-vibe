@@ -86,6 +86,7 @@ pub struct JitsiCallState {
     /// This side's camera and screen, as asked.
     pub camera: bool,
     pub sharing: bool,
+    pub sharing_live: bool,
     /// What the provider lets this side send, once joined.
     pub can_camera: bool,
     pub can_screen: bool,
@@ -174,6 +175,7 @@ impl JitsiCallSession {
             deafened: snapshot.deafened,
             camera: snapshot.camera,
             sharing: snapshot.sharing,
+            sharing_live: self.teams.is_some() && snapshot.sharing_live(),
             can_camera: snapshot.call_video.is_some_and(|(camera, _)| camera),
             can_screen: snapshot.call_video.is_some_and(|(_, screen)| screen),
             members: snapshot

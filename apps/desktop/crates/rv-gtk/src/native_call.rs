@@ -414,6 +414,12 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
                 render(&voice_ref, &cards_ref, &stage_ref, &s, &people);
                 s.shown.replace(Some(people));
             }
+            let local = *s.sharer.borrow() == rv_core::voice::LOCAL_PREVIEW;
+            if is_teams && local && snapshot.sharing_live() {
+                stage_ref.add_css_class("sharing-live");
+            } else {
+                stage_ref.remove_css_class("sharing-live");
+            }
             light(&s, &snapshot);
             status_ref.set_label(&call_status(&snapshot, s.connected_at.get()));
             if snapshot.state == ConnectionState::Connected {

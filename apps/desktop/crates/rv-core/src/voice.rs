@@ -341,6 +341,10 @@ impl Snapshot {
         }
     }
 
+    pub fn sharing_live(&self) -> bool {
+        self.ended.is_none() && self.state == ConnectionState::Connected && self.share() == Share::On
+    }
+
     fn can_share_sound(&self) -> bool {
         cfg!(any(windows, target_os = "linux")) && self.state == ConnectionState::Connected && self.share() == Share::On
     }

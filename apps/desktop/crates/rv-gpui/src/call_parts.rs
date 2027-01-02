@@ -406,6 +406,7 @@ pub fn stage(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    let live = identity == rv_core::voice::LOCAL_PREVIEW && voice.is_external_call() && voice.snapshot().sharing_live();
     let screen = video(voice, identity, VideoSource::Screen, false, window, cx);
     if screen.read(cx).waiting != waiting {
         screen.update(cx, |screen, cx| {
@@ -431,6 +432,7 @@ pub fn stage(
         .bg(rgb(STAGE))
         .border_2()
         .border_color(rgb(style::BORDER))
+        .when(live, |stage| stage.border(px(3.)).border_color(rgb(style::ALERT)))
         .child(screen)
         .children(label.map(|label| {
             div()

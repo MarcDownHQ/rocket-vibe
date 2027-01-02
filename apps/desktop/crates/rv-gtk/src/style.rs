@@ -460,6 +460,7 @@ button.voice-menu-button { min-width: 22px; padding-left: 2px; padding-right: 2p
 .voice-meter block.filled { background: #3ED67F; }
 .voice-stage-full { margin: 10px; }
 .voice-fullscreen { background: #000000; }
+.voice-stage.sharing-live, .voice-fullscreen.sharing-live > overlay { border: 3px solid #FF3B4E; }
 .voice-thumb { background: #0C0B16; border-radius: 10px; color: #8F89AB; }
 .voice-share-source { padding: 6px; }
 
