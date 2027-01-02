@@ -1257,6 +1257,7 @@ mod tests {
     use super::*;
 
     mod hold;
+    mod transfer;
 
     #[test]
     fn answering_a_ring_attaches_then_accepts_under_its_media_leg() {
