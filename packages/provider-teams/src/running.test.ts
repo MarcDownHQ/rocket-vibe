@@ -5,7 +5,7 @@ import type { Doc } from './calling.ts';
 import { messages } from './datachannel.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, Microphone, otherSide, placeExternalCall, Retry, type CallDeps } from './running.ts';
 import type { MediaNews } from '@rocket-vibe/provider-api/callRecord';
-import { leftHere, type ExternalCallEngine, type HoldAction, type HoldControl, type HoldState, type ScreenWish, type ShareEnd } from '@rocket-vibe/provider-api/calls';
+import { leftHere, type ExternalCallEngine, type HoldAction, type HoldControl, type HoldState, type ScreenWish, type ShareEnd, type TransferAction, type TransferState } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -648,9 +648,15 @@ describe('local hold on a running Teams call', () => {
   const enabled = async (options: { hosted?: boolean; other?: string; ringing?: boolean } = {}) => {
     let press: (action: HoldAction) => void = () => {};
     let state: HoldState | null = null;
+    let transfer: TransferState | null = null;
+    let act: (action: TransferAction) => void = () => {};
     const media: boolean[] = [];
     let gate = async (_held: boolean) => true;
     const localHold: HoldControl = {
+      transfer: {
+        show: now => { transfer = now; },
+        listen: listener => { act = listener; return () => { act = () => {}; }; },
+      },
       setHeld: held => { media.push(held); return gate(held); },
       show: now => { state = now; },
       listen: listener => { press = listener; return () => { press = () => {}; }; },
@@ -670,12 +676,208 @@ describe('local hold on a running Teams call', () => {
     if (!options.ringing) await call.pickUp(call.link, 'placed');
     return {
       ...call, requests, media, relink,
+      transfer: (): TransferState | null => transfer,
+      act: (action: TransferAction) => act(action),
+      offerTransfer: (path = '/transfer') => call.push(call.link, 'call/mediaAcknowledgement', {
+        mediaAcknowledgement: { links: { transfer: HOST + path } },
+      }),
       state: (): HoldState | null => state,
       press: (action: HoldAction) => press(action),
       gate: (check: typeof gate) => { gate = check; },
       reply: (answer: typeof reply) => { reply = answer; },
     };
   };
+
+  describe('blind transfer', () => {
+    const target = '8:orgid:cal';
+    const peer = '8:orgid:bob';
+    type Call = Awaited<ReturnType<typeof enabled>>;
+    const send = (call: Call) => call.act({ kind: 'send', target });
+    const callback = (call: Call, name: string, value: Doc, attempt = 0) => {
+      const link = at(call.asked('/transfer')[attempt], 'callTransfer.links.' + name);
+      return call.push(link, 'call/' + name, { [name]: value });
+    };
+    const acceptedByPeer = (call: Call, attempt = 0) => callback(call, 'transferAcceptance', {}, attempt);
+    const complete = (call: Call, value: Doc, attempt = 0) => callback(call, 'transferCompletion', value, attempt);
+    const choose = async (call: Call) => {
+      await call.offerTransfer();
+      assert.deepEqual(call.transfer(), { phase: 'available', peer });
+      call.act({ kind: 'choose' });
+      await call.settle();
+      assert.deepEqual(call.transfer(), { phase: 'choosing', peer });
+    };
+
+    test('holds before allowing a choice, and cancellation keeps media stopped', async () => {
+      const call = await enabled();
+      try {
+        assert.equal(call.transfer(), null);
+        const quiet = Promise.withResolvers<boolean>();
+        call.gate(() => quiet.promise);
+        await call.offerTransfer();
+        call.act({ kind: 'choose' });
+        assert.deepEqual(call.media, [true]);
+        assert.equal(call.transfer()?.phase, 'preparing');
+        send(call);
+        assert.equal(call.asked('/transfer').length, 0);
+        call.act({ kind: 'cancel' });
+        quiet.resolve(true);
+        await call.settle();
+        assert.equal(call.state()?.phase, 'held');
+        assert.equal(call.transfer()?.phase, 'available');
+        send(call);
+        assert.equal(call.asked('/transfer').length, 0);
+        await choose(call);
+        for (const bad of [ME, peer, '28:bot', '4:+15550111', '']) call.act({ kind: 'send', target: bad });
+        assert.equal(call.asked('/transfer').length, 0);
+        await call.offerTransfer('/moved/transfer');
+        send(call);
+        assert.equal(call.asked('/moved/transfer').length, 1);
+        assert.deepEqual(call.requests, [hold]);
+        assert.deepEqual(call.media, [true]);
+      } finally { await call.leave(); }
+    });
+
+    test('a refused hold and ineligible calls cannot transfer', async () => {
+      for (const options of [{}, { hosted: true }, { ringing: true }, { other: '28:bot' }]) {
+        const call = await enabled(options);
+        try {
+          call.reply(async () => { throw refusal(403); });
+          await call.offerTransfer();
+          call.act({ kind: 'choose' });
+          await call.settle();
+          send(call);
+          assert.equal(call.transfer(), null);
+          assert.equal(call.asked('/transfer').length, 0);
+          if (!Object.keys(options).length) assert.equal(call.state()?.phase, 'holdFailed');
+          else assert.deepEqual(call.media, []);
+        } finally { await call.leave(); }
+      }
+    });
+
+    test('acceptance keeps the original call held until numeric completion, then leaves once', async t => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 });
+      const call = await enabled();
+      try {
+        await choose(call);
+        send(call);
+        send(call);
+        call.press('resume');
+        await call.settle();
+        assert.equal(call.asked('/transfer').length, 1);
+        assert.equal(at(call.asked('/transfer')[0], 'callTransfer.target.id'), target);
+        assert.deepEqual(call.transfer(), { phase: 'waiting', peer, target });
+        t.mock.timers.tick(1000);
+        await acceptedByPeer(call);
+        call.press('resume');
+        call.act({ kind: 'cancel' });
+        assert.deepEqual(call.transfer(), { phase: 'calling', peer, target });
+        assert.deepEqual(call.asked('/placed/leave'), []);
+        t.mock.timers.tick(8000);
+        await complete(call, { code: 0 });
+        await call.hangUp();
+        assert.deepEqual(call.transfer(), { phase: 'transferred', peer, target });
+        assert.ok(call.said.some(v => Array.isArray(v) && v[0] === 'ended' && v[1] === 'transferred'));
+        assert.equal(call.asked('/placed/leave').length, 1);
+        assert.deepEqual(call.requests, [hold]);
+        assert.deepEqual(call.media, [true]);
+      } finally { await call.leave(); }
+    });
+
+    test('failures keep the original call resumable, and stale callbacks cannot finish a retry', async () => {
+      const call = await enabled();
+      try {
+        await choose(call);
+        call.refuses.set('/transfer', 403);
+        send(call);
+        await call.settle();
+        assert.equal(call.transfer()?.phase, 'failed');
+        call.refuses.clear();
+        send(call);
+        await complete(call, { code: 0 });
+        assert.equal(call.transfer()?.phase, 'waiting');
+        await acceptedByPeer(call, 1);
+        await complete(call, { code: 480 }, 1);
+        assert.equal(call.transfer()?.phase, 'failed');
+        send(call);
+        await complete(call, { code: '0' }, 2);
+        assert.equal(call.transfer()?.phase, 'failed');
+        assert.equal(call.state()?.phase, 'held');
+        assert.deepEqual(call.media, [true]);
+        assert.equal(call.asked('/placed/leave').length, 0);
+        call.press('resume');
+        await call.settle();
+        assert.deepEqual(call.media, [true, false]);
+        assert.equal(call.transfer()?.phase, 'available');
+      } finally { await call.leave(); }
+    });
+
+    test('30 seconds without acceptance allows retry, 60 after acceptance leaves with an unknown outcome', async t => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 });
+      const call = await enabled();
+      try {
+        await choose(call);
+        send(call);
+        t.mock.timers.tick(30_000);
+        assert.equal(call.transfer()?.phase, 'failed');
+        assert.equal(call.asked('/placed/leave').length, 0);
+        send(call);
+        t.mock.timers.tick(1000);
+        await acceptedByPeer(call, 1);
+        t.mock.timers.tick(59_999);
+        assert.equal(call.transfer()?.phase, 'calling');
+        t.mock.timers.tick(1);
+        await complete(call, { code: 0 }, 1);
+        assert.equal(call.transfer()?.phase, 'unknown');
+        assert.equal(call.asked('/placed/leave').length, 1);
+        assert.deepEqual(call.media, [true]);
+      } finally { await call.leave(); }
+    });
+
+    test('Leave aborts an outstanding transfer and ignores its late refusal', async t => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 });
+      const call = await enabled();
+      try {
+        await choose(call);
+        const post = call.deps.post;
+        const reply = Promise.withResolvers<Doc>();
+        const signals: AbortSignal[] = [];
+        call.deps.post = (url, chain, body, signal) => {
+          if (url !== HOST + '/transfer') return post(url, chain, body, signal);
+          assert.ok(signal);
+          signals.push(signal);
+          return reply.promise;
+        };
+        send(call);
+        assert.equal(signals.length, 1);
+        assert.equal(signals[0]?.aborted, false);
+        await call.leave();
+        assert.equal(signals[0]?.aborted, true);
+        reply.reject(refusal(403));
+        t.mock.timers.tick(90_000);
+        await call.settle();
+        assert.equal(call.transfer(), null);
+        assert.equal(call.asked('/placed/leave').length, 1);
+        assert.deepEqual(call.media, [true]);
+      } finally { await call.leave(); }
+    });
+
+    test('a hang-up counts as a handoff only after acceptance, and Leave always ends our side', async () => {
+      for (const ending of ['before', 'after', 'leave']) {
+        const call = await enabled();
+        try {
+          await choose(call);
+          send(call);
+          if (ending !== 'before') await acceptedByPeer(call);
+          if (ending === 'leave') await call.leave();
+          else await call.hangUp();
+          await complete(call, { code: 0 });
+          assert.equal(call.transfer()?.phase, ending === 'after' ? 'transferred' : undefined);
+          assert.equal(call.asked('/placed/leave').length, ending === 'before' ? 0 : 1);
+          assert.deepEqual(call.media, [true]);
+        } finally { await call.leave(); }
+      }
+    });
+  });
 
   test('silences on the press, waits for confirmation, then queues one Resume while the call keeps moving', async t => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 });
