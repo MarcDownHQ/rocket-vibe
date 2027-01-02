@@ -212,6 +212,10 @@ pub enum Command {
     SetKey {
         key: String,
     },
+    SetCallHeld {
+        held: bool,
+        request: u64,
+    },
     SetMicrophone {
         enabled: bool,
     },
@@ -327,6 +331,9 @@ impl std::fmt::Debug for Command {
                 .finish_non_exhaustive(),
             Self::ConnectPcm { .. } => f.write_str("ConnectPcm"),
             Self::SetKey { .. } => f.write_str("SetKey"),
+            Self::SetCallHeld { held, request } => {
+                f.debug_struct("SetCallHeld").field("held", held).field("request", request).finish()
+            }
             Self::SetMicrophone { enabled } => f.debug_struct("SetMicrophone").field("enabled", enabled).finish(),
             Self::SetDeafened { deafened } => f.debug_struct("SetDeafened").field("deafened", deafened).finish(),
             Self::ListDevices => f.write_str("ListDevices"),
@@ -602,6 +609,9 @@ pub enum Event {
     SharedScreen {
         pictures: u64,
         packets: u64,
+    },
+    CallHeld {
+        request: u64,
     },
     /// What a call carried natively lets this side send, once joined. A LiveKit
     /// room never says: it sends both.

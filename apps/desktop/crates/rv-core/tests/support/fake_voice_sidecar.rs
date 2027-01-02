@@ -253,6 +253,14 @@ fn main() {
                 publish(&me, &peer, &listed);
             }
             Command::ConnectPcm { .. } | Command::SendData { .. } => {}
+            Command::SetCallHeld { held, request } => {
+                if held {
+                    waiting = false;
+                    me.screen = false;
+                    publish(&me, &peer, &listed);
+                }
+                emit(Event::CallHeld { request });
+            }
             Command::SetScreenSound { enabled } => {
                 emit(Event::Data { data: format!("sound {enabled}").into_bytes() });
             }

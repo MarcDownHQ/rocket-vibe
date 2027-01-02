@@ -453,6 +453,7 @@ impl Voice {
             | Command::OfferRejected { .. }
             | Command::Signalling { .. }
             | Command::ScreenWanted { .. }
+            | Command::SetCallHeld { .. }
             | Command::SetScreenSound { .. }
             | Command::NewOffer
             | Command::RemoteRoster { .. }

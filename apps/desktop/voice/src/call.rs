@@ -225,7 +225,6 @@ fn local(
         }
         Ok(Command::SetDeafened { deafened }) => {
             call.deafened = deafened;
-            call.mix.set_deafened(deafened);
             call.apply(microphone);
         }
         Ok(Command::ListDevices) => {
@@ -243,6 +242,7 @@ fn local(
                 video::list_screens(video.out.fake, video.out.frames.clone());
             }
         }
+        Ok(Command::SetCamera { .. } | Command::StartScreenShare { .. }) if call.mix.held() => {}
         Ok(Command::SetCamera { enabled }) => {
             if let Some(video) = &mut call.video {
                 video.want(Source::Camera, enabled, None, None);
@@ -317,6 +317,18 @@ async fn session_loop<S: CallSignaling + Send + 'static>(
                 None | Some(Ok(Command::Disconnect)) => {
                     session.leave().await;
                     return Stop::Left;
+                }
+                Some(Ok(Command::SetCallHeld { held, request })) => {
+                    if !call.video.as_ref().is_some_and(|video| video.out.external) {
+                        error("unsupported");
+                        continue;
+                    }
+                    if let Err(e) = call.set_held(held, microphone, factory) {
+                        diagnose(&format!("call: hold audio: {e:?}"));
+                        return Stop::Over("publish_failed".to_owned());
+                    }
+                    sync_video(session, factory, call, share).await;
+                    emit(Event::CallHeld { request });
                 }
                 Some(Ok(Command::SetMicrophone { enabled })) => {
                     local(Ok(Command::SetMicrophone { enabled }), call, microphone, sound);
@@ -1299,6 +1311,7 @@ async fn negotiate(pc: &PeerConnection, offer: &str) -> Result<String, String> {
 struct Call {
     mix: std::sync::Arc<audio::Mix>,
     pc: Option<PeerConnection>,
+    audio_sender: Option<RtpSender>,
     ice: Vec<IceServer>,
     roster: Vec<CallMember>,
     heard: HashMap<String, tokio::task::JoinHandle<()>>,
@@ -1341,11 +1354,31 @@ struct Call {
     data_label: Option<String>,
 }
 
+fn silent_track(factory: &PeerConnectionFactory) -> livekit::webrtc::audio_track::RtcAudioTrack {
+    let options = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
+    // A buffered source would generate silence packets even without any input.
+    factory.create_audio_track("microphone", NativeAudioSource::new(options, 48_000, 1, 0))
+}
+
+fn set_active(sender: &RtpSender, active: bool) {
+    let mut parameters = sender.parameters();
+    if parameters.encodings.iter().all(|encoding| encoding.active == active) {
+        return;
+    }
+    for encoding in &mut parameters.encodings {
+        encoding.active = active;
+    }
+    if let Err(e) = sender.set_parameters(parameters) {
+        diagnose(&format!("call: sender active={active}: {e}"));
+    }
+}
+
 impl Call {
     fn new(mix: std::sync::Arc<audio::Mix>) -> Self {
         Call {
             mix,
             pc: None,
+            audio_sender: None,
             ice: Vec::new(),
             roster: Vec::new(),
             heard: HashMap::new(),
@@ -1395,6 +1428,7 @@ impl Call {
         for (_, task) in self.heard.drain() {
             task.abort();
         }
+        self.audio_sender = None;
         if let Some(pc) = self.pc.take() {
             pc.close();
         }
@@ -1417,6 +1451,7 @@ impl Call {
 
     fn retire(&mut self) {
         self.mix.stop_program();
+        self.audio_sender = None;
         let Some(pc) = self.pc.take() else { return };
         pc.on_connection_state_change(None);
         pc.on_ice_candidate(None);
@@ -1497,8 +1532,10 @@ impl Call {
         }
         match open(factory, self.ice.clone(), relay_only, events.clone()) {
             Ok(pc) => {
-                if pc.add_track(MediaStreamTrack::Audio(microphone.clone()), &[session.local_id()]).is_err() {
-                    error("publish_failed");
+                let audio = if self.mix.held() { silent_track(factory) } else { microphone.clone() };
+                match pc.add_track(MediaStreamTrack::Audio(audio), &[session.local_id()]) {
+                    Ok(sender) => self.audio_sender = Some(sender),
+                    Err(_) => error("publish_failed"),
                 }
                 if let Some(video) = &mut self.video {
                     if session.video_up_front() {
@@ -1535,8 +1572,37 @@ impl Call {
         }
     }
 
+    fn set_held(
+        &mut self,
+        held: bool,
+        track: &livekit::webrtc::audio_track::RtcAudioTrack,
+        factory: &PeerConnectionFactory,
+    ) -> Result<(), livekit::webrtc::RtcError> {
+        if self.mix.held() == held {
+            return Ok(());
+        }
+        self.mix.set_held(held);
+        if held {
+            self.apply(track);
+            self.settle();
+        }
+        if let Some(sender) = &self.audio_sender {
+            let audio = if held { silent_track(factory) } else { track.clone() };
+            sender.set_track(Some(MediaStreamTrack::Audio(audio)))?;
+        }
+        if !held {
+            self.apply(track);
+        }
+        if let Some(video) = &mut self.video {
+            video.set_held(held);
+        }
+        Ok(())
+    }
+
     fn apply(&self, track: &livekit::webrtc::audio_track::RtcAudioTrack) {
-        let sending = self.microphone && !self.deafened;
+        let listening = !self.deafened && !self.mix.held();
+        self.mix.set_deafened(!listening);
+        let sending = self.microphone && listening;
         self.mix.set_sending(sending);
         track.set_enabled(sending);
         self.sync_sound();
@@ -1545,6 +1611,7 @@ impl Call {
     fn sync_sound(&self) {
         if self.microphone
             && !self.deafened
+            && !self.mix.held()
             && let Some(video) = &self.video
             && video.out.external
             && !video.ceiling.paused()
@@ -1591,7 +1658,7 @@ impl Call {
 
     fn publish(&mut self, me: &str) {
         let (speaking, loud) = self.mix.activity("", true);
-        let muted = !self.microphone || self.deafened;
+        let muted = !self.microphone || self.deafened || self.mix.held();
         let mut participants = vec![Participant {
             identity: me.to_owned(),
             local: true,
@@ -1703,6 +1770,7 @@ struct Local {
 struct Videos {
     out: VideoOut,
     internal: mpsc::UnboundedSender<Internal>,
+    on_hold: bool,
     camera: Option<Local>,
     screen: Option<Local>,
     /// The peer connection's senders of this side's video, kept across a
@@ -1752,6 +1820,7 @@ impl Videos {
         Videos {
             out,
             internal,
+            on_hold: false,
             camera: None,
             screen: None,
             senders: HashMap::new(),
@@ -1766,6 +1835,33 @@ impl Videos {
             named: HashMap::new(),
             tracks: HashMap::new(),
             watched: HashMap::new(),
+        }
+    }
+
+    fn set_held(&mut self, held: bool) {
+        self.on_hold = held;
+        if held {
+            for (sender, _) in self.senders.values() {
+                set_active(sender, false);
+            }
+            self.watched.clear();
+            self.screen = None;
+            if self.camera.is_some() {
+                // Keep the negotiated sender across fresh connections without retaining the camera.
+                self.camera = Some(Local {
+                    capture: Capture::idle_camera(),
+                    chosen: None,
+                    sound: false,
+                    ready: true,
+                    track: None,
+                    attached: false,
+                });
+            }
+        } else {
+            if self.camera.take().is_some() {
+                self.want(Source::Camera, true, None, None);
+            }
+            self.show();
         }
     }
 
@@ -1890,6 +1986,12 @@ impl Videos {
                 _ => {}
             }
         }
+        if self.out.external
+            && let Some((sender, true)) = self.senders.get(&Source::Camera)
+            && self.camera.as_ref().is_some_and(|local| local.attached)
+        {
+            set_active(sender, !self.on_hold);
+        }
     }
 
     /// The screen sent within the ceiling, as its size and its sender change;
@@ -1946,6 +2048,9 @@ impl Videos {
     /// The remote tracks to the app as the provider names them: a track it
     /// does not name is shown as its stream's camera until it names any.
     fn show(&mut self) {
+        if self.on_hold {
+            return;
+        }
         let Some(frames) = self.out.frames.clone() else { return };
         let mut wanted: HashMap<String, (Source, String)> = HashMap::new();
         for (id, (stream, _)) in &self.tracks {
