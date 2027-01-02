@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 pub use crate::datachannel::{Source, Wish};
 use crate::frames::Answering;
 
+pub mod hold;
+
 /// The SDP dialect this client offers first; an answer or a new offer keeps the
 /// one the other side's last offer named, or the call controller ends the call.
 pub const SDP_TYPE: &str = "application/sdp-ngc-1.0";
@@ -306,6 +308,8 @@ pub struct LegLinks {
     pub channel_parameters: Option<String>,
     /// Where a group call asks for a video source ([`control_video`]), besides the data channel.
     pub video_control: Option<String>,
+    pub hold: Option<String>,
+    pub transfer: Option<String>,
 }
 
 impl LegLinks {
@@ -322,18 +326,23 @@ impl LegLinks {
             media_descriptions: link("updateMediaDescriptions"),
             channel_parameters: link("applyChannelParameters"),
             video_control: link("controlVideoStreaming"),
+            hold: link("hold").filter(|url| calling_url(url).is_some()),
+            transfer: link("transfer").filter(|url| calling_url(url).is_some()),
         }
     }
 
     /// Takes the links `newer` names, keeping those it does not.
     pub fn take(&mut self, newer: LegLinks) {
-        let LegLinks { call_leg, renegotiation, media_descriptions, channel_parameters, video_control } = newer;
+        let LegLinks { call_leg, renegotiation, media_descriptions, channel_parameters, video_control, hold, transfer } =
+            newer;
         for (held, new) in [
             (&mut self.call_leg, call_leg),
             (&mut self.renegotiation, renegotiation),
             (&mut self.media_descriptions, media_descriptions),
             (&mut self.channel_parameters, channel_parameters),
             (&mut self.video_control, video_control),
+            (&mut self.hold, hold),
+            (&mut self.transfer, transfer),
         ] {
             if new.is_some() {
                 *held = new;

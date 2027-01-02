@@ -1266,7 +1266,7 @@ describe('teams calls staying up', () => {
     assert.equal(links.links.conversationEnd, 'https://t/callAgent/e/r/conversation/conversationEnd/');
     assert.deepEqual(KEEP_ALIVE_BODY, { callParticipantUpdate: {} });
     const moved = callPushEvent({ body: { mediaAcknowledgement: { subCode: 10109 }, links: { callLeg: 'https://cc/leg2', mediaRenegotiation: 'https://cc/r2', applyChannelParameters: 'https://cc/a2' } } });
-    assert.deepEqual(moved, { kind: 'relinked', links: { callLeg: 'https://cc/leg2', renegotiation: 'https://cc/r2', mediaDescriptions: null, channelParameters: 'https://cc/a2', videoControl: null } });
+    assert.deepEqual(moved, { kind: 'relinked', links: { ...NO_LINKS, callLeg: 'https://cc/leg2', renegotiation: 'https://cc/r2', channelParameters: 'https://cc/a2' } });
     assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 0 } } } }), { kind: 'retargeted', ok: true });
     assert.deepEqual(callPushEvent({ body: { retargetCompletion: { retargetCompleted: { code: 500 } } } }), { kind: 'retargeted', ok: false });
   });
