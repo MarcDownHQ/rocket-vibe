@@ -5,7 +5,7 @@ import type { Doc } from './calling.ts';
 import { messages } from './datachannel.ts';
 import { answerExternalCall, CallRefused, joinThreadCall, Microphone, otherSide, placeExternalCall, Retry, type CallDeps } from './running.ts';
 import type { MediaNews } from '@rocket-vibe/provider-api/callRecord';
-import { leftHere, type ExternalCallEngine, type ScreenWish, type ShareEnd } from '@rocket-vibe/provider-api/calls';
+import { leftHere, type ExternalCallEngine, type HoldAction, type HoldControl, type HoldState, type ScreenWish, type ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 const HOST = 'https://api.flightproxy.teams.microsoft.com';
 const ME = '8:orgid:me';
@@ -20,7 +20,7 @@ const refusal = (status: number) => Object.assign(new Error(`http_${status}`), {
 const at = (doc: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, key) => (v as Record<string, unknown> | undefined)?.[key], doc);
 
 /** A call placed on a fake engine against a fake calling service, or with `hosted` a channel's joined. */
-async function placed(hosted = false, poll?: CallDeps['poll']) {
+async function placed(hosted = false, poll?: CallDeps['poll'], localHold?: HoldControl, other = '8:orgid:bob') {
   const leave = Promise.withResolvers<string>();
   const posted: [string, Doc][] = [];
   const said: unknown[] = [];
@@ -79,6 +79,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
     prove: () => { said.push('prove'); },
   };
   const engine: ExternalCallEngine = {
+    localHold,
     start: async () => {},
     offer: async () => OFFER,
     sending: () => ({ camera: false, screen: share.on }),
@@ -108,7 +109,7 @@ async function placed(hosted = false, poll?: CallDeps['poll']) {
   };
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
   if (hosted) await joinThreadCall(deps, engine, '19:x', null);
-  else await placeExternalCall(deps, engine, ['8:orgid:bob'], null);
+  else await placeExternalCall(deps, engine, [other], null);
   const asked = (path: string) => posted.filter(([url]) => url === path).map(([, body]) => body);
   const push = async (from: unknown, path: string, body: Doc) => {
     const [endpoint, random] = String(from).split('/callAgent/')[1]!.split('/');
@@ -639,6 +640,298 @@ test('only a hosted one-to-one reports the last person leaving, until someone re
       await call.leave();
     }
   }
+});
+
+describe('local hold on a running Teams call', () => {
+  const hold = HOST + '/hold', resume = HOST + '/resume';
+  const accepted = { holdResponse: { links: { resume } } };
+  const enabled = async (options: { hosted?: boolean; other?: string; ringing?: boolean } = {}) => {
+    let press: (action: HoldAction) => void = () => {};
+    let state: HoldState | null = null;
+    const media: boolean[] = [];
+    let gate = async (_held: boolean) => true;
+    const localHold: HoldControl = {
+      setHeld: held => { media.push(held); return gate(held); },
+      show: now => { state = now; },
+      listen: listener => { press = listener; return () => { press = () => {}; }; },
+    };
+    const call = await placed(options.hosted, undefined, localHold, options.other);
+    const requests: string[] = [];
+    const post = call.deps.post;
+    let reply = async (url: string): Promise<Doc> => url === resume ? {} : accepted;
+    call.deps.post = async (url, chain, body, signal) => {
+      if (url !== hold && url !== resume && url !== HOST + '/moved/hold') return post(url, chain, body, signal);
+      requests.push(url);
+      assert.ok(at(body, url === resume ? 'resume.links.resumeCompletion' : 'hold.links.holdCompletion'));
+      return reply(url);
+    };
+    const relink = (url: string) => call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: { links: { hold: url } } });
+    await relink(hold);
+    if (!options.ringing) await call.pickUp(call.link, 'placed');
+    return {
+      ...call, requests, media, relink,
+      state: (): HoldState | null => state,
+      press: (action: HoldAction) => press(action),
+      gate: (check: typeof gate) => { gate = check; },
+      reply: (answer: typeof reply) => { reply = answer; },
+    };
+  };
+
+  test('silences on the press, waits for confirmation, then queues one Resume while the call keeps moving', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 });
+    const call = await enabled();
+    try {
+      const quiet = Promise.withResolvers<boolean>();
+      const held = Promise.withResolvers<Doc>(), resumed = Promise.withResolvers<Doc>();
+      call.gate(on => on ? quiet.promise : Promise.resolve(true));
+      call.reply(url => url === resume ? resumed.promise : held.promise);
+      assert.equal(call.state()?.canHold, true);
+      call.press('hold');
+      call.press('hold');
+      assert.deepEqual(call.media, [true]);
+      assert.equal(call.state()?.phase, 'holding');
+      await call.relink(HOST + '/moved/hold');
+      assert.equal(call.requests.length, 0);
+      quiet.resolve(true);
+      await call.settle();
+      assert.deepEqual(call.requests, [HOST + '/moved/hold']);
+      call.press('resume');
+      call.press('resume');
+      await call.push(call.link, 'call/mediaRenegotiation', { mediaNegotiation: {
+        mediaContent: { blob: SERVER, newOffer: true }, links: { mediaAnswer: HOST + '/placed/moved' },
+      } });
+      assert.equal(call.asked('/placed/moved').length, 1);
+      t.mock.timers.tick(61_000);
+      await call.settle();
+      assert.ok(call.asked('/placed/leg').length >= 2);
+      assert.equal(call.state()?.phase, 'holding');
+      held.resolve(accepted);
+      await call.settle();
+      assert.equal(call.state()?.phase, 'resuming');
+      assert.deepEqual(call.requests, [HOST + '/moved/hold', resume]);
+      assert.deepEqual(call.media, [true]);
+      resumed.resolve({});
+      await call.settle();
+      assert.deepEqual(call.media, [true, false]);
+      assert.equal(call.state()?.phase, 'live');
+      call.press('hold');
+      await call.settle();
+      assert.equal(call.requests.at(-1), HOST + '/moved/hold');
+      assert.equal(call.state()?.phase, 'held');
+    } finally { await call.hangUp(); }
+  });
+
+  test('ends an active share first, waiting for the stop answer for at most two seconds', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+    for (const answered of [true, false]) {
+      const call = await enabled();
+      try {
+        const answer = () => call.push(call.link, 'call/mediaAnswer', { mediaAnswer: { mediaContent: { blob: ANSWER } } });
+        await call.shares(true);
+        await answer();
+        call.gate(async held => { if (held) await call.shares(false); return true; });
+        call.press('hold');
+        await call.settle();
+        await call.settle();
+        assert.equal(call.share.on, false);
+        assert.equal(call.state()?.shareEnded, true);
+        assert.equal(call.asked('/placed/offer').length, 2);
+        t.mock.timers.tick(1999);
+        await call.settle();
+        assert.equal(call.requests.length, 0);
+        if (answered) await answer();
+        else t.mock.timers.tick(1);
+        await call.settle();
+        assert.deepEqual(call.requests, [hold]);
+        assert.equal(call.state()?.phase, 'held');
+        call.press('resume');
+        await call.settle();
+        assert.equal(call.share.on, false);
+      } finally { await call.hangUp(); }
+    }
+  });
+
+  test('a refused Hold needs an explicit return and a failed Resume keeps the original address', async () => {
+    const call = await enabled();
+    try {
+      call.reply(async () => ({}));
+      call.press('hold');
+      await call.settle();
+      assert.equal(call.state()?.phase, 'holdFailed');
+      assert.deepEqual(call.media, [true]);
+      call.press('back');
+      await call.settle();
+      assert.deepEqual(call.requests, [hold]);
+      assert.deepEqual(call.media, [true, false]);
+      call.reply(async url => { if (url === resume) throw refusal(0); return accepted; });
+      call.press('hold');
+      await call.settle();
+      const since = call.state()?.since;
+      assert.ok(since);
+      await call.speak(false);
+      call.press('resume');
+      await call.settle();
+      call.press('back');
+      assert.equal(call.state()?.phase, 'resumeFailed');
+      assert.equal(call.state()?.since, since);
+      assert.deepEqual(call.media, [true, false, true]);
+      call.reply(async () => ({}));
+      call.press('resume');
+      await call.settle();
+      assert.deepEqual(call.requests, [hold, hold, resume, resume]);
+      assert.equal(call.microphone(), false);
+      assert.equal(call.state()?.phase, 'live');
+    } finally { await call.hangUp(); }
+  });
+
+  test('does not expose Hold before pickup, for bots, voicemail, meetings or additional people', async () => {
+    for (const options of [{ ringing: true }, { hosted: true }, { other: '28:echo' }, { other: '8:orgid:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0' }, {}]) {
+      const call = await enabled(options);
+      try {
+        if (options.ringing) {
+          assert.equal(call.state(), null);
+          call.press('hold');
+          await call.push(call.link, 'call/progress', { callProgress: { status: 'forwarded', forwardingDestinationType: 'voicemail' } });
+          await call.pickUp(call.link, 'placed');
+        } else if (!options.hosted && !options.other) {
+          await call.push(call.link, 'conversation/rosterUpdate', { participants: { bob: member('Bob', false), ada: member('Ada', false) } });
+        }
+        assert.equal(call.state(), null);
+        call.press('hold');
+        await call.settle();
+        assert.deepEqual(call.media, []);
+        assert.deepEqual(call.requests, []);
+      } finally { await call.hangUp(); }
+    }
+  });
+
+  test('a media failure ends the call before sending, and a late reply after hang-up cannot restore media', async () => {
+    const failed = await enabled();
+    failed.gate(async () => false);
+    failed.press('hold');
+    await failed.settle();
+    assert.deepEqual(failed.requests, []);
+    assert.deepEqual(failed.said.at(-1), ['ended', 'connect_failed']);
+    const call = await enabled();
+    const pending = Promise.withResolvers<Doc>();
+    call.press('hold');
+    await call.settle();
+    call.reply(() => pending.promise);
+    call.press('resume');
+    await call.hangUp();
+    pending.resolve({});
+    await call.settle();
+    assert.deepEqual(call.media, [true]);
+    assert.equal(call.state(), null);
+    assert.deepEqual(call.said.at(-1), ['ended', 'remote_ended']);
+  });
+
+  test('answers with the Hold link in the acknowledgement and ends on a gone leg', async () => {
+    const posted: string[] = [];
+    const media: boolean[] = [];
+    let press: (action: HoldAction) => void = () => {};
+    const states: (HoldState | null)[] = [];
+    const ended: string[] = [];
+    const never = () => new Promise<never>(() => {});
+    const left = Promise.withResolvers<string>();
+    const deps: CallDeps = {
+      post: async url => {
+        posted.push(url);
+        if (url === HOST + '/attach') return {
+          callInvitation: { links: { acceptance: HOST + '/accept' } },
+          additionalActionResponses: [{ output: conversation('answered') }],
+        };
+        if (url === HOST + '/accept') return { callAcceptanceAcknowledgement: { links: { hold } } };
+        if (url === hold) return accepted;
+        if (url === resume) throw refusal(410);
+        return {};
+      },
+      poll: never, put: async () => {}, pushes: () => () => {}, id: () => 'id', me: { mri: ME, name: 'Me' }, surl: 'https://t/',
+    };
+    const engine: ExternalCallEngine = {
+      start: async () => {}, offer: never, answer: never, answerOffer: async () => OFFER,
+      roster: async () => {}, ended: async reason => { ended.push(reason); }, left: () => left.promise,
+      localHold: {
+        listen: action => { press = action; return () => {}; },
+        show: state => states.push(state),
+        setHeld: async held => { media.push(held); return true; },
+      },
+    };
+    try {
+      await answerExternalCall(deps, engine, { attach: HOST + '/attach', conversation: HOST + '/conv/1/', participant: null,
+        offer: { sdp: ANSWER, mediaLeg: null, sdpType: null } }, '8:orgid:bob');
+      assert.ok(states.at(-1)?.canHold);
+      press('hold');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(states.at(-1)?.phase, 'held');
+      press('resume');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(ended, ['remote_ended']);
+      assert.deepEqual(media, [true]);
+      assert.equal(states.at(-1), null);
+      assert.ok(!posted.includes(HOST + '/answered/leave'));
+    } finally { left.resolve('client_initiated'); }
+  });
+
+  test('a stalled media stop fails closed, including a late confirmation', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+    const call = await enabled();
+    const pending = Promise.withResolvers<boolean>();
+    call.gate(() => pending.promise);
+    call.press('hold');
+    t.mock.timers.tick(2000);
+    pending.resolve(true);
+    await call.settle();
+    assert.deepEqual(call.requests, []);
+    assert.deepEqual(call.said.at(-1), ['ended', 'connect_failed']);
+    assert.equal(call.asked('/placed/leave').length, 1);
+  });
+
+  test('a replacement keeps media closed and discards a late hold reply from the original call', async () => {
+    const call = await enabled();
+    try {
+      const pending = Promise.withResolvers<Doc>();
+      call.reply(() => pending.promise);
+      call.press('hold');
+      await call.settle();
+      await call.push(call.link, 'call/replacement', replacement('attach'));
+      pending.resolve(accepted);
+      await call.settle();
+      assert.equal(call.state()?.phase, 'replaced');
+      assert.deepEqual(call.media, [true, true]);
+      call.press('resume');
+      assert.deepEqual(call.requests, [hold]);
+      call.press('back');
+      await call.settle();
+      assert.deepEqual(call.media, [true, true, false]);
+    } finally { await call.leave(); }
+  });
+
+  test('keeps mirrored holds and the playback bot out of the roster until the peer state settles', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+    for (const remains of [false, true]) {
+      const call = await enabled();
+      try {
+        const roster = (direction: string) => call.push(call.link, 'conversation/rosterUpdate', { participants: {
+          '8:orgid:bob': { details: { displayName: 'Bob' }, endpoints: { a: { call: { mediaStreams: [{ type: 'audio', direction }] } } } },
+          '28:music': member('Music', false),
+        } });
+        call.press('hold');
+        await call.settle();
+        await roster('inactive');
+        assert.equal(call.heldBy(), null);
+        assert.deepEqual(call.window.members, ['8:orgid:bob']);
+        call.press('resume');
+        await call.settle();
+        t.mock.timers.tick(300);
+        if (!remains) await roster('sendrecv');
+        assert.equal(call.heldBy(), null);
+        t.mock.timers.tick(1700);
+        await call.settle();
+        assert.equal(call.heldBy(), remains ? 'Bob' : null);
+      } finally { await call.hangUp(); }
+    }
+  });
 });
 
 describe('this side shares its screen in a Teams call', () => {
