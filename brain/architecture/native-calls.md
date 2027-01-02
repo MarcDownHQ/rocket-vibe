@@ -672,6 +672,16 @@ Built (desktop):
   A failed Resume keeps that address and media stays silent. A failed Hold
   allows retry or an explicit return to the call. A 404 or 410 ends the call.
   Late replies and completion pushes cannot reopen media.
+- **Outgoing blind transfer protocol** (DEC-20270102-84c60c). The Rust and TypeScript
+  providers can build a request for a third work account after local hold
+  succeeds. Each attempt has separate callbacks and sends no call topic.
+  A successful HTTP response leaves the attempt waiting. Acceptance starts
+  a 60-second wait for completion. A numeric zero completes the transfer,
+  as does the original peer leaving after acceptance. A timeout after
+  acceptance gives an unknown result. Refusal, a failed completion or
+  30 seconds without acceptance leaves the call held for retry or Resume.
+  Controllers still need to send the request, route pushes, drive deadlines
+  and leave the original call. Live interoperability remains unverified.
 - **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
   `localHold` to receive status and connect call actions. The media stop starts
   immediately. A share stop can take up to two seconds to be acknowledged.
