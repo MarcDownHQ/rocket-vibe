@@ -1255,6 +1255,8 @@ pub fn leave_call(caller: &Caller) -> Value {
 mod tests {
     use super::*;
 
+    mod hold;
+
     #[test]
     fn answering_a_ring_attaches_then_accepts_under_its_media_leg() {
         let caller = Caller {
