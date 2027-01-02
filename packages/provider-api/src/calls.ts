@@ -37,6 +37,7 @@ export type ShareEnd={why:'refused'|'held'}|{why:'taken';name:string|null};
 export type ScreenWish={blocks:number|null;rate:number|null;bits:number|null;fresh:boolean};
 export type ExternalCallEngine={
   progress?:(status:CallProgress|null)=>void;
+  lastParticipant?:(alone:boolean)=>void;
   /**
    * Opens the session under this identity; `dataChannel` names a data channel the offer opens, `receiveVideos` the receive-only video sections it carries (the camera taking the first).
    * With `videoUpFront` the first offer carries the camera's and the screen's sections, sending nothing yet, and a start or stop makes no new offer.

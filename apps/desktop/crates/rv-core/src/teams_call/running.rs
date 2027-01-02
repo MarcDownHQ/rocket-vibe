@@ -773,6 +773,7 @@ impl<'a> Live<'a> {
     }
 
     async fn start(&mut self) {
+        self.voice.last_participant(false);
         if let Some(link) = self.link("updateEndpointMetadata") {
             let body = calling::endpoint_metadata(&self.identity.caller());
             let told = self.teams.service.calling_put(&link, &self.identity.chain, &body).await;
@@ -1418,6 +1419,8 @@ impl<'a> Live<'a> {
     fn renew(&mut self, layout: sdp::Layout) {
         if layout.is_group() {
             self.voice.share_unsettled();
+        } else {
+            self.voice.last_participant(false);
         }
         self.layout = layout;
         self.group = None;
@@ -1532,6 +1535,8 @@ impl<'a> Live<'a> {
             }
             return;
         };
+        let company = |roster: &BTreeMap<String, Person>| roster.keys().any(|id| !crate::teams::translate::bot(id));
+        let before = company(&self.roster);
         if let Some(named) = members {
             let kept = |mri: &String, named: &HashSet<String>| named.contains(&mri.to_ascii_lowercase());
             self.roster.retain(|mri, _| kept(mri, &named));
@@ -1540,6 +1545,9 @@ impl<'a> Live<'a> {
         let precedes = self.own_share.precedes();
         let mut taker = None;
         for change in changed {
+            if change.details_only {
+                continue;
+            }
             if change.mri.eq_ignore_ascii_case(&self.identity.mri) {
                 self.told_of_self(&change).await;
             } else if change.present {
@@ -1554,6 +1562,10 @@ impl<'a> Live<'a> {
                 self.sources.remove(&change.mri);
                 self.roster.remove(&change.mri);
             }
+        }
+        let after = company(&self.roster);
+        if before != after && self.answered && self.other.is_some() && self.layout.is_group() {
+            self.voice.last_participant(!after);
         }
         if let Some((mri, name)) = taker {
             // Both told of at once: each side alone comes to the same one.

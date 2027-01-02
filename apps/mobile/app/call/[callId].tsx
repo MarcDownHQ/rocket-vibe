@@ -179,6 +179,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
   // A Jitsi or kMeet call the voice engine carries itself, audio only; the page is the fallback.
   const outgoing = useRef(false);
   const [progress, setProgress] = useState<CallProgress | null>(null);
+  const [aloneIn, setAloneIn] = useState<string | null>(null);
   const [native, setNative] = useState(false);
   const [replacement, setReplacement] = useState<{ id: string; title: string; room: string } | null>(null);
   const activeId = replacement?.id ?? callId;
@@ -289,6 +290,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
         setProgress(null);
         const engine: ExternalCallEngine = {
           progress: (status) => { if (call.alive) setProgress(status); },
+          lastParticipant: (alone) => { if (call.alive && voice.snapshot().room === callId) setAloneIn(alone ? callId : null); },
           start: async (identity, options) => {
             offered = new Promise((resolve) => {
               const sub = voice.addListener('localOffer', ({ sdp }) => resolve(sdp));
@@ -383,7 +385,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       try {
         await requestMicrophone();
         if (incoming && (!call.alive || !answering || !teamsRings.take(incoming, answering, room))) return 'over';
-        const engine = answeringEngine(voice, call, callId, title);
+        const engine = answeringEngine(voice, call, callId, title, setAloneIn);
         return await answerNative(client, room, engine) ? 'yes' : 'no';
       } catch (failure) {
         if (leftHere(failure)) throw failure;
@@ -499,7 +501,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
       const release = callLink.hold();
       const name = ring.callerName || t('call.videoCall');
       try {
-        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, activeId)));
+        await next.answerWaiting(() => answer(ring.rid, answeringEngine(voice, next, ring.id, name, setAloneIn, activeId)));
         if (!next.alive) return;
         outgoing.current = false;
         setProgress(null);
@@ -573,7 +575,7 @@ function CallView({ c, client, callId, incoming, rid, membership, title, me, pla
           retry={again && { label: t(again.label), run: () => repeat(again.room, replacement?.title ?? title, !!replacement) }}
           link={replacement ? null : teamsLink} />
       ) : native ? (
-        <NativeCall key={activeId} c={c} client={client} progress={progress} snapshot={current} onClose={finish} />
+        <NativeCall key={activeId} c={c} client={client} progress={progress} lastParticipant={aloneIn === activeId} snapshot={current} onClose={finish} />
       ) : over ? (
         <EndedCall c={c} reason="cancelled" onClose={finish} />
       ) : error !== null ? (
@@ -703,13 +705,14 @@ function externalMedia(options: Parameters<ExternalCallEngine['start']>[1]): Ext
   };
 }
 
-function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, replacing?: string): ExternalCallEngine {
+function answeringEngine(voice: NonNullable<typeof VoiceNative>, call: CallAttempt, callId: string, title: string, setAloneIn: (id: string | null) => void, replacing?: string): ExternalCallEngine {
   return {
     start: async (identity, options) => {
       const media = { ...externalMedia(options), replacing };
       if (!await call.open(() => voice.connectExternal(callId, identity, title, true, true, media), replacing)) throw new Error('voice_unavailable');
       vetShares(voice, callId);
     },
+    lastParticipant: (alone) => { if (call.alive && voice.snapshot().room === callId) setAloneIn(alone ? callId : null); },
     offer: () => Promise.reject(new Error('answering')),
     answer: (sdp) => voice.remoteAnswer(sdp),
     answerOffer: (sdp, renewal) => call.during(voice.remoteOffer(sdp, renewal?.fresh ?? false, renewal?.dataChannel ?? null)),
@@ -796,7 +799,7 @@ function externalVideo(voice: NonNullable<typeof VoiceNative>): Pick<ExternalCal
  * screen only where the provider takes them. A lost call shows "Reconnecting…"
  * while the engine joins again; one that ends stays on screen with the reason.
  */
-function NativeCall({ c, client, progress, snapshot, onClose }: { progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
+function NativeCall({ c, client, progress, lastParticipant, snapshot, onClose }: { lastParticipant: boolean; progress: CallProgress | null; c: Colors; client: RestClient; snapshot: VoiceSnapshot | null; onClose: () => void }) {
   // A provider that gives only ids (a Slack huddle): each name read once.
   const [volume, setVolume] = useState(1);
   const [noise, setNoise] = useState(true);
@@ -874,7 +877,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
   return (
     <View style={styles.full}>
       <Text style={[styles.status, { color: snapshot.state === 'connected' ? c.online : c.dimmed }]}>
-        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? t('voice.connected')}
+        {snapshot.state === 'reconnecting' ? t('voice.reconnecting') : progressLabel ?? (lastParticipant ? t('call.lastParticipant') : t('voice.connected'))}
       </Text>
       <SharingBanner c={c} engine={snapshot} onStop={() => void VoiceNative?.stopScreenShare()} />
       {sharer !== undefined && VoiceVideoView !== null ? (

@@ -567,6 +567,12 @@ Built (desktop):
   details. Accepting a ring whose attach answers 404, 412 or 487 ends as cancelled.
   `rosterUpdate` is a delta keyed by MRI
   (`details.displayName`, `endpoints`: empty when gone). `links.leave` hangs up (204).
+  In an answered call with a known counterpart and a media server, both clients compare
+  the remote people before and after each accepted roster update. A details-only entry
+  leaves presence unchanged. An explicit departure, empty endpoints or omission from a
+  full roster can remove someone. When the last person leaves, the call stays up and
+  its status says so until someone returns. Bots do not count. A new call or a return
+  to direct media clears the notice. Reconnecting and voicemail take precedence.
 - **The dialect, found against Teams itself**: port 9 with `c=0.0.0.0` answers
   `DisabledMediaNotSupported`, so the offer names a real address from a candidate, plus `a=rtcp:<port>`;
   profile `RTP/SAVP`, extension URIs with backslashes, `a=label:main-audio`, `x-ssrc-range`, UDP candidates

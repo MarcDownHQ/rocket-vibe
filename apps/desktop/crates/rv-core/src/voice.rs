@@ -283,6 +283,7 @@ pub struct Snapshot {
     /// joined; `None` for a Vibez room, which sends both.
     pub call_video: Option<(bool, bool)>,
     pub call_progress: Option<rv_teams::calling::Progress>,
+    pub last_participant: bool,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -307,6 +308,7 @@ impl Default for Snapshot {
             share_taken_by: None,
             call_video: None,
             call_progress: None,
+            last_participant: false,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -400,6 +402,13 @@ impl Snapshot {
 
     pub fn progress_label(&self) -> Option<&'static str> {
         use rv_teams::calling::Progress;
+        if self.last_participant
+            && self.call_progress.is_none()
+            && self.state == ConnectionState::Connected
+            && self.ended.is_none()
+        {
+            return Some(crate::i18n::t("call.lastParticipant"));
+        }
         Some(crate::i18n::t(match self.call_progress? {
             Progress::Ringing => "call.ringing",
             Progress::Forwarded => "call.forwarded",
@@ -447,6 +456,7 @@ impl Snapshot {
         self.camera = false;
         self.sharing = false;
         self.call_progress = None;
+        self.last_participant = false;
         self.ended = Some(ended);
     }
 }
@@ -813,6 +823,10 @@ impl VoiceController {
     }
     pub(crate) fn call_progress(&self, progress: Option<rv_teams::calling::Progress>) {
         self.inner.update(|s| s.snapshot.call_progress = progress);
+    }
+
+    pub(crate) fn last_participant(&self, alone: bool) {
+        self.inner.update(|s| s.snapshot.last_participant = alone);
     }
 
     pub fn snapshot(&self) -> Snapshot {

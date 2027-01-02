@@ -359,6 +359,7 @@ pub struct RosterChange {
     pub mri: String,
     pub name: String,
     pub present: bool,
+    pub details_only: bool,
     /// The cameras and screens its endpoints have, sending or not (a group call's).
     pub sources: Vec<Source>,
     pub muted: bool,
@@ -460,6 +461,7 @@ fn roster_update(body: &Value) -> Option<RosterUpdate> {
                 mri: mri.clone(),
                 name: entry.pointer("/details/displayName").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 present: !live.is_empty(),
+                details_only: !gone && entry.get("endpoints").is_none(),
                 sources: live.iter().flat_map(|(_, e)| sources(e)).collect(),
                 muted: !live.is_empty() && live.iter().all(|(_, e)| muted(e)),
                 server_muted: !live.is_empty() && live.iter().all(|(_, e)| server_muted(e)),
