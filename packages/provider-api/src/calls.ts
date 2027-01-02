@@ -42,7 +42,16 @@ export type HoldState={
   shareEnded:boolean;
   canHold:boolean;
 };
+export type TransferAction={kind:'choose'|'cancel'}|{kind:'send';target:string};
+export type TransferState=
+  |{phase:'available'|'preparing'|'choosing';peer:string}
+  |{phase:'waiting'|'calling'|'failed'|'transferred'|'unknown';peer:string;target:string};
+export type TransferControl={
+  show:(state:TransferState|null)=>void;
+  listen:(action:(request:TransferAction)=>void)=>()=>void;
+};
 export type HoldControl={
+  transfer?:TransferControl;
   /** Resolves only after this call's media has stopped or been restored. Holding cancels pending shares too. */
   setHeld:(held:boolean)=>Promise<boolean>;
   show:(state:HoldState|null)=>void;
