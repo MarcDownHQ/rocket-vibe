@@ -79,6 +79,8 @@ const KNOWN: &[&str] = &[
     "other",
     "refused",
     "remote_ended",
+    "transferred",
+    "transfer_unknown",
     "removed",
     "screen_blank",
     "screen_cancelled",

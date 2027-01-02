@@ -16,11 +16,13 @@ const PEER_GRACE: Duration = Duration::from_secs(2);
 pub(super) struct Context {
     pub(super) link: Option<String>,
     pub(super) stops: u64,
+    pub(super) transfer: Option<String>,
+    pub(super) peer: Option<String>,
 }
 
 impl Context {
-    fn leg(&self) -> LegLinks {
-        LegLinks { hold: self.link.clone(), ..LegLinks::default() }
+    pub(super) fn leg(&self) -> LegLinks {
+        LegLinks { hold: self.link.clone(), transfer: self.transfer.clone(), ..LegLinks::default() }
     }
 }
 
@@ -54,6 +56,20 @@ impl Session {
         Ok(())
     }
 
+    async fn begin(
+        &mut self,
+        voice: &VoiceController,
+        teams: &TeamsSync,
+        identity: &mut Identity,
+        context: &mut watch::Receiver<Context>,
+        transfer: &mut super::transfer::Session,
+    ) -> Result<Option<Request>, Over> {
+        let Some(id) = self.model.begin(true, &context.borrow().leg()) else { return Ok(None) };
+        transfer.refresh(voice, HoldPhase::Holding, &context.borrow());
+        self.prepare(voice, context).await?;
+        Ok(self.model.prepared(id, true, &caller(teams, identity), &context.borrow().leg()))
+    }
+
     async fn prepare(&mut self, voice: &VoiceController, context: &mut watch::Receiver<Context>) -> Result<(), Over> {
         let deadline = Instant::now() + STOP_LIMIT;
         let stops = context.borrow().stops;
@@ -71,7 +87,7 @@ impl Session {
 
 type Posts = tokio::task::JoinSet<(u64, Result<Value, u16>)>;
 
-fn caller<'a>(teams: &TeamsSync, identity: &'a mut Identity) -> super::calling::Caller<'a> {
+pub(super) fn caller<'a>(teams: &TeamsSync, identity: &'a mut Identity) -> super::calling::Caller<'a> {
     if let Some(route) = teams.call_route() {
         identity.route = route;
     }
@@ -93,8 +109,10 @@ pub(super) async fn drive(
     teams: &Arc<TeamsSync>,
     mut identity: Identity,
     mut context: watch::Receiver<Context>,
+    transfer: &mut super::transfer::Session,
 ) -> Over {
     let mut presses = voice.hold_actions();
+    let mut transfers = voice.transfer_actions();
     let mut posts = Posts::new();
     let mut session = Session {
         model: LocalHold::default(),
@@ -119,6 +137,7 @@ pub(super) async fn drive(
             Phase::Ended => return Over::REMOTE,
         };
         let can_hold = session.model.can_hold(!session.replaced, &leg);
+        transfer.refresh(voice, phase, &context.borrow());
         if session.show(voice, phase, can_hold) {
             voice.end_share(ShareEnd::Held).await;
         }
@@ -128,14 +147,30 @@ pub(super) async fn drive(
                 session.grace = None;
                 continue;
             }
+            result = transfer.wait(voice), if transfer.pending() => {
+                if let Some(over) = result { return over; }
+                continue;
+            }
+            Ok(action) = transfers.recv() => {
+                if transfer.pending() || session.replaced || voice.snapshot().ended.is_some() {
+                    continue;
+                }
+                if !transfer.act(action, &context.borrow(), &session.model, teams, &mut identity) {
+                    continue;
+                }
+                match session.begin(voice, teams, &mut identity, &mut context, transfer).await {
+                    Ok(request) => request,
+                    Err(over) => return over,
+                }
+            }
             action = presses.recv() => {
+                if transfer.pending() { continue; }
                 match action {
                     Ok(HoldAction::Hold) if !session.replaced => {
-                        let Some(id) = session.model.begin(true, &context.borrow().leg()) else { continue };
-                        if let Err(over) = session.prepare(voice, &mut context).await {
-                            return over;
+                        match session.begin(voice, teams, &mut identity, &mut context, transfer).await {
+                            Ok(request) => request,
+                            Err(over) => return over,
                         }
-                        session.model.prepared(id, true, &caller(teams, &mut identity), &context.borrow().leg())
                     }
                     Ok(HoldAction::Resume) => {
                         session.model.resume(&caller(teams, &mut identity))
