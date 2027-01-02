@@ -9,13 +9,14 @@ import { CALL_LEFT, leftHere, type ExternalCallEngine, type IceServer, type Scre
 
 import {
   acceptBody, acknowledgeBody, answerNegotiationBody, askUnmuteBody, attachBody, attached, callPushEvent, cameraCapabilitiesBody, conversationLink, dataStream, describeMedia, endReason,
-  endpointMetadataBody, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
+  endpointMetadataBody, ECHO_BOT, EPCONV, fromMediaServer, isCallCallback, joinMeetingBody, joinMeetingCallBody, KEEP_ALIVE_BODY, Layout, leaveBody, legLinksOf, mediaDescriptions, microphoneStateBody,
   modalities, negotiationFailureBody, nextSubscription, NO_LINKS, NOT_SENDING, notificationLinksBody, offerIn, onHold, ownMid, ownStream, placeCallBody, placeTransferredBody, plainAnswer, plainOffer,
   registerOnLegBody, relayServers, ringingBody, remoteVideos, renegotiateBody, RosterOrder, sameConversation, screenSharerBody, sendingSteps, startChannelCallBody, takeLinks, teamsAnswer, teamsOffer, transferCompletedBody,
   TRANSFER_ACCEPTED, TRANSFER_FAILED, TRANSFER_UNANSWERED, updateMediaDescriptionsBody, videoSlots,
   type Caller, type CallPushEvent, type Doc, type LegLinks, type MeetingJoin, type Renewal, type RosterChange, type Sending, type TeamsAnswering, type TeamsOffer, type Transfer,
 } from './calling.ts';
 import { Channel, Inbox, LABEL as DATA_LABEL, Routing, Watch, Wished, wishesOf, type Received, type Request, type Source } from './datachannel.ts';
+import { HoldSession } from './holdControl.ts';
 import { isBot } from './translate.ts';
 
 /** How long a placed call rings before this side gives up, should Teams never say. */
@@ -514,6 +515,8 @@ class RunningCall {
   private checkNumber = 0;
   private readonly roster = new Map<string, { name: string; muted: boolean; held: boolean }>();
   private held: 'offer' | 'service' | null = null;
+  private readonly hold?: HoldSession;
+  private readonly holdBots = new Set<string>();
   private readonly direct: boolean;
   private readonly order = new RosterOrder();
   private readonly sources = new Map<string, Source[]>();
@@ -566,9 +569,28 @@ class RunningCall {
     this.direct = !taken.layout.group && this.invited <= 1;
     this.handover = taken.handover ?? null;
     this.left = taken.left;
+    if (engine.localHold) this.hold = new HoldSession(engine.localHold, {
+      caller: this.caller,
+      leg: () => this.leg,
+      eligible: () => this.answered && !this.voicemail && !this.handing && this.oneToOne()
+        && this.other !== null && !isBot(this.other) && !this.other.toLowerCase().endsWith(ECHO_BOT),
+      sending: () => sendingOf(engine),
+      send: async ({ url, body }) => {
+        try {
+          return { ok: await this.send(url, body) };
+        } catch (error) {
+          return { error: statusOf(error) };
+        }
+      },
+      end: reason => this.end(reason, reason === 'connect_failed'),
+      refreshPeer: () => {
+        this.showPeerHold();
+        if (this.held && !this.hold?.suppressPeer && sendingOf(engine).screen) void this.endShare({ why: 'held' });
+      },
+    });
   }
 
-  start(): void {
+  start(replacedWhileHeld = false): void {
     const { engine } = this;
     engine.lastParticipant?.(false);
     engine.remoteHold?.(null);
@@ -589,8 +611,9 @@ class RunningCall {
       engine.sent?.((now) => {
         if (now.screen !== this.sentNow.screen && (now.screen || !this.shareEnded)) this.record?.step('own share', now.screen ? 'asked' : 'stopped here');
         this.shareEnded = false;
-        this.sentNow = now;
-        this.step(() => now.screen && this.held !== null ? this.endShare({ why: 'held' }) : this.tell());
+        this.sentNow = this.hold?.sending(now) ?? now;
+        const blocked = this.hold?.silent || (this.held !== null && !this.hold?.suppressPeer);
+        this.step(() => now.screen && blocked ? this.endShare({ why: 'held' }) : this.tell());
       }) ?? (() => {}),
       engine.spoken?.(() => this.step(() => this.speak(false))) ?? (() => {}),
       engine.media?.((news) => {
@@ -612,6 +635,7 @@ class RunningCall {
         if (typeof own === 'string' && sameConversation(over, own)) this.end('remote_ended', false);
       }) ?? (() => {}),
     ];
+    this.hold?.start(replacedWhileHeld);
     if (this.answered) {
       this.step(async () => {
         await this.register();
@@ -696,6 +720,7 @@ class RunningCall {
   private stop(): boolean {
     if (this.done) return false;
     this.done = true;
+    this.hold?.stop();
     this.requests.abort();
     this.steps.length = 0;
     clearTimeout(this.ringing);
@@ -762,9 +787,13 @@ class RunningCall {
   private async remoteHold(held: 'offer' | 'service' | null): Promise<void> {
     if (held !== null && (!this.answered || !this.oneToOne())) return;
     this.held = held;
+    this.showPeerHold();
+    if (held !== null && !this.hold?.suppressPeer && sendingOf(this.engine).screen) await this.endShare({ why: 'held' });
+  }
+
+  private showPeerHold(): void {
     const person = [...this.roster].find(([id]) => !isBot(id));
-    this.engine.remoteHold?.(held === null ? null : person?.[1].name ?? '');
-    if (held !== null && sendingOf(this.engine).screen) await this.endShare({ why: 'held' });
+    this.engine.remoteHold?.(this.held === null || this.hold?.suppressPeer ? null : person?.[1].name ?? '');
   }
 
   /** Ends this side's share when the `offer` holds the call or, in a call with one person, brings their screen; a group call's roster tells the latter. */
@@ -899,6 +928,7 @@ class RunningCall {
     if (this.done) return;
     const before = this.leg.callLeg;
     this.leg = takeLinks(this.leg, newer);
+    this.hold?.show();
     if (this.leg.callLeg === before) return;
     if (before === null) await this.register();
     else void this.register(true);
@@ -1006,7 +1036,7 @@ class RunningCall {
   private async tell(): Promise<void> {
     if (this.done) return;
     const { told } = this;
-    const now = this.sentNow;
+    const now = this.hold?.sending(this.sentNow) ?? this.sentNow;
     if (now.camera !== told.wanted.camera || now.screen !== told.wanted.screen) Object.assign(told, { wanted: now, retry: new DescriptionRetry() });
     if (!now.screen) {
       this.ownShare.accepted = null;
@@ -1047,7 +1077,8 @@ class RunningCall {
         if (told.retry.stopped) await this.descriptionFailed();
         return;
       }
-      if (starting) this.shareAccepted();
+      if (starting && !this.hold?.silent) this.shareAccepted();
+      if (label === 'screen' && !step.screen) this.hold?.shareStopped();
       told.sent = step;
       told.retry = new DescriptionRetry();
     }
@@ -1066,9 +1097,9 @@ class RunningCall {
   /** Everyone listed, and whoever's video is shown without being so. */
   private async showMembers(): Promise<void> {
     const meeting = !this.oneToOne();
-    const members = [...this.roster].map(([id, { name, muted, held }]) => ({ id, name, muted, ...(meeting && held ? { held: true } : {}) }));
+    const members = [...this.roster].filter(([id]) => meeting || !this.holdBots.has(id)).map(([id, { name, muted, held }]) => ({ id, name, muted, ...(meeting && held ? { held: true } : {}) }));
     const unlisted = this.group === null ? this.shown.find(({ member }) => !this.roster.has(member)) : undefined;
-    if (unlisted !== undefined) members.push({ id: unlisted.member, name: '', muted: false });
+    if (unlisted !== undefined && !this.holdBots.has(unlisted.member)) members.push({ id: unlisted.member, name: '', muted: false });
     const now = JSON.stringify(members);
     if (now === this.members) return;
     this.members = now;
@@ -1091,10 +1122,15 @@ class RunningCall {
     if (sequence !== null) await this.post('microphone', link, microphoneStateBody(this.caller, muted, sequence, this.layout.group));
   }
 
+  private sending(): Sending {
+    const now = sendingOf(this.engine);
+    return this.hold?.sending(now) ?? now;
+  }
+
   /** This side's own new offer to Teams: its camera or screen started or stopped, or its connection is restarted. */
   private async offer(sdp: string, renewal: Renewal): Promise<void> {
     this.waitNoMore();
-    const sending = sendingOf(this.engine);
+    const sending = this.sending();
     const link = this.leg.renegotiation ?? legLinksOf(this.created).renegotiation;
     if (link === null) {
       this.record?.step('new offer', 'no link');
@@ -1158,7 +1194,7 @@ class RunningCall {
   private async offerAgain(): Promise<void> {
     if (this.again === null) return;
     this.again = null;
-    const { camera, screen } = sendingOf(this.engine);
+    const { camera, screen } = this.sending();
     if (this.restarts || camera !== this.agreed.camera || screen !== this.agreed.screen) return this.engine.offerAgain?.();
     this.retry.over();
     await this.engine.offerRejected?.();
@@ -1223,8 +1259,9 @@ class RunningCall {
     if (this.done) next.leave(true);
     else {
       this.record?.step(leave ? 'goes on in the call replacing it' : 'goes on in the call it is transferred to');
+      const silent = this.hold?.silent;
       this.leave(leave);
-      next.start();
+      next.start(silent);
     }
   }
 
@@ -1245,7 +1282,7 @@ class RunningCall {
       if (event.rejection !== null) await this.post('refusal', event.rejection, negotiationFailureBody(this.caller));
       return;
     }
-    const sending = sendingOf(this.engine);
+    const sending = this.sending();
     const answer = teamsAnswer(local, event.sdp, sending, this.layout);
     await this.post("new offer's answer", event.answerLink, answerNegotiationBody(this.caller, answer, this.mediaLeg, modalities(this.layout, sending), event.fresh, event.escalation));
     await this.settled();
@@ -1280,7 +1317,8 @@ class RunningCall {
       if (answer === null) return;
       this.record?.step('new offer', 'answered');
       await this.engine.answer(answer);
-      if (this.agreed.screen && this.offered?.before.screen === false) this.shareAccepted();
+      if (this.agreed.screen && this.offered?.before.screen === false && !this.hold?.silent) this.shareAccepted();
+      if (!this.agreed.screen && this.offered?.before.screen) this.hold?.shareStopped();
       this.offered = null;
       this.retry.over();
       if (event.acknowledge !== null) await this.post("answer's acknowledgement", event.acknowledge, {});
@@ -1346,7 +1384,7 @@ class RunningCall {
     let audio: boolean | undefined;
     if (event.full) {
       const named = new Set(event.changes.map((c) => c.mri.toLowerCase()));
-      for (const mri of [...this.roster.keys()]) if (!named.has(mri.toLowerCase())) { this.roster.delete(mri); this.sources.delete(mri); }
+      for (const mri of [...this.roster.keys()]) if (!named.has(mri.toLowerCase())) { this.roster.delete(mri); this.sources.delete(mri); this.holdBots.delete(mri); }
     }
     const theirs = () => [...this.sources.values()].some(shares);
     const shared = theirs();
@@ -1361,17 +1399,20 @@ class RunningCall {
         if (!shares(this.sources.get(change.mri) ?? []) && shares(change.sources)) taker = change;
         this.sources.set(change.mri, change.sources);
         const previous = this.roster.get(change.mri);
+        if (!previous && this.hold?.suppressPeer && this.oneToOne() && isBot(change.mri)) this.holdBots.add(change.mri);
         const held = isBot(change.mri) ? undefined : change.audioHeld;
         if (held !== undefined) audio = held;
         this.roster.set(change.mri, { name: change.name || previous?.name || '', muted: change.muted, held: held ?? previous?.held ?? false });
       } else {
         this.sources.delete(change.mri);
+        this.holdBots.delete(change.mri);
         this.roster.delete(change.mri);
       }
     }
     if (theirs() !== shared) this.record?.step('their share', shared ? 'over' : 'announced');
     if (this.done) return;
     const after = company();
+    this.hold?.show();
     if (!this.oneToOne() || (before && !after)) {
       if (this.held !== null) await this.remoteHold(null);
     } else if (audio !== undefined) await this.remoteHold(audio ? 'service' : null);
