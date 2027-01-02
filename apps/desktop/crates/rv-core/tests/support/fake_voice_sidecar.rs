@@ -253,6 +253,18 @@ fn main() {
                 publish(&me, &peer, &listed);
             }
             Command::ConnectPcm { .. } | Command::SendData { .. } => {}
+            Command::SetCallHeld { held, request } => {
+                if std::env::args().nth(1).as_deref() == Some("stale-hold") {
+                    emit(Event::CallHeld { request: request - 1 });
+                    continue;
+                }
+                if held {
+                    waiting = false;
+                    me.screen = false;
+                    publish(&me, &peer, &listed);
+                }
+                emit(Event::CallHeld { request });
+            }
             Command::SetScreenSound { enabled } => {
                 emit(Event::Data { data: format!("sound {enabled}").into_bytes() });
             }

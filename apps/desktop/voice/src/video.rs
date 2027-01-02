@@ -286,6 +286,15 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub fn idle_camera() -> Self {
+        Self {
+            stop: Arc::default(),
+            source: NativeVideoSource::new(VideoResolution { width: 1280, height: 720 }, false),
+            tap: Tap::default(),
+            size: Arc::default(),
+        }
+    }
+
     /// The last picture's width and height.
     pub fn size(&self) -> (u32, u32) {
         let size = self.size.load(Ordering::Relaxed);
@@ -327,6 +336,9 @@ impl Sink {
     }
     /// To the room, and as a preview to the app.
     fn push(&mut self, buffer: I420Buffer) {
+        if self.stopped() {
+            return;
+        }
         if let Some(frames) = &self.frames
             && self.shown.is_none_or(|at| at.elapsed() >= FRAME_INTERVAL)
         {

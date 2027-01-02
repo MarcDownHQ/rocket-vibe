@@ -650,6 +650,15 @@ Built (desktop):
   `updateEndpointMetadata` and, once accepted, registers on `links.callLeg`
   (`{callAcceptanceAcknowledgement, callParticipantUpdate}`, both the same links). With these a call with a
   person ran 3 minutes with no loss.
+- **Local media during hold** (DEC-20270102-8bd4e3). The desktop engine accepts
+  `SetCallHeld` on externally signalled calls. It stops the share and its sound,
+  closes the camera, pauses video senders and drops incoming playback and video.
+  An unbuffered track with no input replaces the microphone. Replacement
+  connections keep their normal directions with the same media restrictions.
+  Resume uses a new camera capture and the latest mute and deafen choices.
+  A matching `CallHeld` acknowledges the engine change only. The controller ends
+  an unresponsive sidecar after one second. The Teams requests and user controls
+  remain separate work.
 - **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
   inactive audio on every device of the remote person as a hold. Any active audio
   stream clears it. Missing directions, mute and bot updates give no evidence of a hold.

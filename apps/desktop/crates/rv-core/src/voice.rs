@@ -285,6 +285,7 @@ pub struct Snapshot {
     pub call_progress: Option<rv_teams::calling::Progress>,
     pub last_participant: bool,
     pub remote_hold: Option<String>,
+    pub local_hold: bool,
     pub ended: Option<Ended>,
     /// The last command failure the sidecar reported (`device_not_found`...).
     pub error: Option<String>,
@@ -311,6 +312,7 @@ impl Default for Snapshot {
             call_progress: None,
             last_participant: false,
             remote_hold: None,
+            local_hold: false,
             ended: None,
             error: None,
             muted_speech: 0,
@@ -403,6 +405,9 @@ impl Snapshot {
     }
 
     pub fn call_controls(&self) -> (bool, bool) {
+        if self.local_hold {
+            return (false, false);
+        }
         let (camera, screen) = self.call_video.unwrap_or_default();
         (camera, screen && self.remote_hold.is_none())
     }
@@ -452,7 +457,7 @@ impl Snapshot {
     /// The hold music plays while alone in a call that rings nobody (the
     /// ringback has the floor then), unless it was turned off.
     pub fn hold_music(&self, ringing: bool, enabled: bool) -> bool {
-        enabled && !ringing && self.alone()
+        enabled && !ringing && !self.local_hold && self.alone()
     }
     fn end(&mut self, ended: Ended) {
         note(&format!("session ended: {ended:?}"));
@@ -464,6 +469,7 @@ impl Snapshot {
         self.call_progress = None;
         self.last_participant = false;
         self.remote_hold = None;
+        self.local_hold = false;
         self.ended = Some(ended);
     }
 }
@@ -474,6 +480,9 @@ struct Shared {
     output: Option<String>,
     /// A screen's sound carries this call's voices too (off: the apps' sound only).
     share_call: bool,
+    share_id: u64,
+    hold_request: u64,
+    hold_ack: Option<oneshot::Sender<()>>,
     /// Whether a share counts only once the call's provider took it.
     external_call: bool,
     screen_sound: Option<tokio::sync::watch::Sender<bool>>,
@@ -767,6 +776,9 @@ impl VoiceController {
                     input: None,
                     output: None,
                     share_call: false,
+                    share_id: 0,
+                    hold_request: 0,
+                    hold_ack: None,
                     external_call: false,
                     screen_sound: None,
                     listed: vec![],
@@ -1223,6 +1235,41 @@ impl VoiceController {
             stop(old).await;
         }
     }
+    pub async fn set_call_held(&self, held: bool) -> Result<(), VoiceError> {
+        let generation = self.inner.generation.load(Ordering::SeqCst);
+        let mut process = self.inner.process.lock().await;
+        let sidecar = process.as_mut().filter(|s| s.generation == generation).ok_or(VoiceError::Exited)?;
+        let (tx, rx) = oneshot::channel();
+        let request = self.inner.update(|s| {
+            if !s.external_call || s.snapshot.room.is_none() {
+                return Err(VoiceError::Unavailable);
+            }
+            if held {
+                s.snapshot.local_hold = true;
+                if std::mem::take(&mut s.snapshot.sharing) {
+                    s.snapshot.error = Some("screen_held".into());
+                    s.snapshot.share_accepted = false;
+                }
+            }
+            s.hold_request += 1;
+            s.hold_ack = Some(tx);
+            Ok(s.hold_request)
+        })?;
+        let acknowledged = async {
+            send(&mut sidecar.stdin, &Command::SetCallHeld { held, request }).await?;
+            rx.await.map_err(|_| VoiceError::Exited)
+        };
+        let result =
+            tokio::time::timeout(Duration::from_secs(1), acknowledged).await.unwrap_or(Err(VoiceError::Timeout));
+        if result.is_err() {
+            // An older sidecar can reject the command while still sending live media.
+            let _ = sidecar.child.start_kill();
+        } else if !held {
+            self.inner.update(|s| s.snapshot.local_hold = false);
+        }
+        result
+    }
+
     pub async fn set_microphone(&self, enabled: bool) {
         self.inner.update(|s| s.snapshot.microphone = enabled);
         self.command(Command::SetMicrophone { enabled }).await;
@@ -1263,10 +1310,11 @@ impl VoiceController {
         quality: Option<ScreenQuality>,
         presenter: Option<String>,
     ) -> Option<impl Future<Output = ()> + Send + 'static + use<>> {
-        let with_call = self.inner.update(|s| {
+        let (with_call, share_id) = self.inner.update(|s| {
             if s.snapshot.room.is_none()
                 || s.snapshot.sharing
                 || s.snapshot.remote_hold.is_some()
+                || s.snapshot.local_hold
                 || s.screen_presenter() != presenter.as_deref()
             {
                 return None;
@@ -1280,12 +1328,21 @@ impl VoiceController {
             s.snapshot.share_source = s.listed.iter().find(|listed| Some(&listed.id) == source.as_ref()).cloned();
             s.snapshot.share_taken_by = None;
             s.snapshot.error = None;
-            Some(s.share_call)
+            s.share_id += 1;
+            Some((s.share_call, s.share_id))
         })?;
         let voice = self.clone();
         Some(async move {
+            let mut process = voice.inner.process.lock().await;
+            let Some(sidecar) = process.as_mut() else { return };
+            {
+                let s = voice.inner.shared.lock().unwrap();
+                if s.share_id != share_id || !s.snapshot.sharing {
+                    return;
+                }
+            }
             voice.inner.record("own share", &[Fact::Word("asked")]);
-            voice.command(Command::StartScreenShare { with_call, source, quality }).await;
+            let _ = send(&mut sidecar.stdin, &Command::StartScreenShare { with_call, source, quality }).await;
         })
     }
     /// What the session can share: screens, then windows, empty where the
@@ -1406,7 +1463,7 @@ impl VoiceController {
     /// A video wish applies to a session only.
     fn wanted(&self, change: impl FnOnce(&mut Snapshot)) -> bool {
         self.inner.update(|s| {
-            let connected = s.snapshot.room.is_some();
+            let connected = s.snapshot.room.is_some() && !s.snapshot.local_hold;
             if connected {
                 change(&mut s.snapshot);
                 // A new attempt: its failure, even the same as before, is news.
@@ -1534,6 +1591,7 @@ impl Inner {
             sound.send_replace(shared.snapshot.screen_sound);
         }
         if shared.snapshot.room.is_none() {
+            shared.hold_ack = None;
             shared.screen_sound = None;
         }
         let moved = shared.snapshot != before;
@@ -1614,10 +1672,18 @@ impl Inner {
                 Event::Participants { participants } => s.snapshot.participants = participants,
                 Event::MutedSpeech => {
                     if s.snapshot.state == ConnectionState::Connected
+                        && !s.snapshot.local_hold
                         && s.snapshot.can_publish
                         && (!s.snapshot.microphone || s.snapshot.deafened)
                     {
                         s.snapshot.muted_speech = s.snapshot.muted_speech.saturating_add(1);
+                    }
+                }
+                Event::CallHeld { request } => {
+                    if request == s.hold_request
+                        && let Some(tx) = s.hold_ack.take()
+                    {
+                        let _ = tx.send(());
                     }
                 }
                 Event::CallVideo { camera, screen } => s.snapshot.call_video = Some((camera, screen)),

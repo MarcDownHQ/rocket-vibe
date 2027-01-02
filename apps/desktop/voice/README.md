@@ -6,6 +6,11 @@ stdin/stdout JSON lines: `crates/rv-voice-protocol` is the contract,
 `crates/rv-core/src/voice.rs` the app side. It exits once disconnected, and as
 soon as its stdin closes (the app died).
 
+For externally signalled calls, `set_call_held` pauses or resumes local media.
+Its `call_held` reply echoes the request number. This confirms the local state
+only. A hold ends any screen share, including its sound. Resume restores the
+camera if it was in use and leaves the share off.
+
 ## Why a separate process and workspace
 
 - It is the only binary that links libwebrtc, through LiveKit's prebuilt

@@ -125,6 +125,41 @@ async fn an_external_call_offers_again_for_its_camera_and_shows_the_videos_it_is
 }
 
 #[tokio::test]
+async fn a_local_hold_cancels_pending_shares_and_preserves_the_latest_mute_and_deafen_choices() {
+    let voice = fake(&[]);
+    voice.connect_external("Teams", "ep", None, 0, true, Vec::new()).await.unwrap();
+    until(&voice, |s| s.call_video.is_some()).await;
+    voice.set_microphone(false).await;
+    let pending = voice.prepare_screen_share(Some("screen:0".into()), None, None).unwrap();
+    voice.set_call_held(true).await.unwrap();
+    let held = voice.snapshot();
+    assert!(held.local_hold && !held.sharing && !held.microphone && !held.deafened);
+    assert_eq!(held.share_refusal(), Some("voice_share.held"));
+    assert_eq!(held.call_controls(), (false, false));
+    assert!(voice.prepare_screen_share(None, None, None).is_none());
+    voice.set_camera(true).await;
+    voice.set_deafened(true).await;
+    voice.set_call_held(false).await.unwrap();
+    pending.await;
+    voice.set_call_held(false).await.unwrap();
+    let back = voice.snapshot();
+    assert!(!back.local_hold && !back.microphone && back.deafened && !back.camera);
+    assert!(!back.local().unwrap().screen && !back.sharing);
+    assert_eq!(back.call_controls(), (true, true));
+    voice.disconnect().await;
+}
+
+#[tokio::test]
+async fn a_stale_hold_confirmation_does_not_leave_an_unverified_microphone_live() {
+    let voice = fake(&["stale-hold"]);
+    voice.connect_external("Teams", "ep", None, 0, true, Vec::new()).await.unwrap();
+    until(&voice, |s| s.call_video.is_some()).await;
+    assert_eq!(voice.set_call_held(true).await, Err(VoiceError::Timeout));
+    let end = until(&voice, |s| s.ended.is_some()).await;
+    assert_eq!(end.ended, Some(Ended::Failed("sidecar_exited".into())));
+}
+
+#[tokio::test]
 async fn an_external_call_with_its_video_up_front_never_offers_again_for_it() {
     let voice = fake(&[]);
     voice.connect_external("Teams", "ep", Some("main-channel"), 3, true, Vec::new()).await.unwrap();

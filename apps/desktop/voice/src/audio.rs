@@ -200,6 +200,7 @@ impl Gate {
 pub struct Mix {
     /// The microphone reaches the room (on, not deafened, not settling).
     sending: AtomicBool,
+    held: AtomicBool,
     program: Mutex<Option<crate::screen_audio::Program>>,
     deafened: AtomicBool,
     denoise: AtomicBool,
@@ -270,6 +271,7 @@ impl Mix {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             sending: AtomicBool::new(true),
+            held: AtomicBool::new(false),
             program: Mutex::default(),
             deafened: AtomicBool::new(false),
             denoise: AtomicBool::new(true),
@@ -310,6 +312,17 @@ impl Mix {
                 crate::error("screen_audio_unavailable");
             }
         }
+    }
+
+    pub fn set_held(&self, held: bool) {
+        self.held.store(held, Ordering::SeqCst);
+        if held {
+            lock(&self.remotes).clear();
+        }
+    }
+
+    pub fn held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
     }
 
     pub fn set_sending(&self, on: bool) {
@@ -357,6 +370,9 @@ impl Mix {
 
     /// A remote track's 10 ms frame (48 kHz stereo).
     fn receive(&self, sid: &str, identity: &str, voice: bool, samples: &[i16], play: bool) {
+        if self.held() {
+            return;
+        }
         // Diagnostics: each track's sound as received, raw 48 kHz stereo i16.
         if let Ok(dir) = std::env::var("RV_VOICE_RECORD") {
             use std::io::Write;
@@ -370,6 +386,9 @@ impl Mix {
         let floats = samples.iter().map(|&s| s as f32 / 32_768.0);
         let db = decibels(floats.clone());
         let mut remotes = lock(&self.remotes);
+        if self.held() {
+            return;
+        }
         let remote = remotes.entry(sid.into()).or_insert_with(|| Remote {
             identity: identity.into(),
             voice,
@@ -621,6 +640,9 @@ impl Audio {
             while let Some(mut samples) = received.recv().await {
                 if let Some(newer) = shed(&mut received, &stats.stats) {
                     samples = newer;
+                }
+                if stats.held() {
+                    continue;
                 }
                 if let Some(program) = lock(&stats.program).as_ref() {
                     program.mix(&mut samples);
@@ -954,6 +976,11 @@ where
                 let stamp = info.timestamp();
                 let behind = stamp.callback.saturating_duration_since(stamp.capture);
                 mix.input_delay.store(behind.as_millis() as u32 + 10, Ordering::Relaxed);
+                if mix.held() {
+                    frame.clear();
+                    previous = 0.0;
+                    return;
+                }
                 for samples in data.chunks(channels) {
                     let mut mono = samples.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / channels as f32;
                     if tone {
@@ -1071,6 +1098,21 @@ mod tests {
         let mut frame = [1000f32; FRAME];
         gate.apply(0.1, &mut frame);
         assert!(frame.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn held_audio_is_neither_played_nor_carried_over_to_resume() {
+        let mix = Mix::new();
+        let speech = vec![9000; PRIME];
+        mix.receive("1", "other", true, &speech, true);
+        assert!(mix.next().iter().any(|&s| s != 0.0));
+        mix.set_held(true);
+        mix.receive("2", "new", true, &speech, true);
+        assert!(mix.next().iter().all(|&s| s == 0.0));
+        mix.set_held(false);
+        assert!(mix.next().iter().all(|&s| s == 0.0));
+        mix.receive("2", "new", true, &speech, true);
+        assert!(mix.next().iter().any(|&s| s != 0.0));
     }
 
     #[test]

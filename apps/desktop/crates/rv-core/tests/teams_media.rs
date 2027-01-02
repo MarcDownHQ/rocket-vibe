@@ -307,6 +307,73 @@ async fn a_side_that_renumbers_its_sections_is_still_heard_and_seen() {
 
 #[tokio::test]
 #[ignore = "requires rv-voice with synthetic audio and video"]
+async fn a_local_hold_keeps_a_new_connection_silent_and_resumes_with_a_fresh_camera() {
+    local_hold(false).await;
+    local_hold(true).await;
+}
+
+async fn local_hold(remote_offer: bool) {
+    let mut here = Peer::new("here");
+    let mut peer = Peer::new("peer");
+    here.voice.connect_external("call", here.id, None, 0, false, vec![]).await.unwrap();
+    peer.voice.connect_external_answering("call", peer.id, vec![]).await.unwrap();
+    let local = here.voice.local_offer().await.unwrap();
+    here.negotiate(&mut peer, &local).await;
+    here.toggle(&mut peer, VideoSource::Camera, true).await;
+    here.toggle(&mut peer, VideoSource::Screen, true).await;
+    let mut offers = here.voice.local_offers();
+    offers.mark_unchanged();
+    let pressed = tokio::time::Instant::now();
+    here.voice.set_call_held(true).await.unwrap();
+    assert!(here.voice.snapshot().local_hold);
+    assert!(!here.voice.snapshot().sharing);
+    tokio::time::sleep_until(pressed + Duration::from_millis(200)).await;
+    let frames =
+        || [VideoSource::Camera, VideoSource::Screen].map(|source| peer.voice.frame("here", source).map(|f| f.serial));
+    let before = frames();
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(frames(), before, "capture must stop even while the screen offer waits");
+    timeout(Duration::from_secs(3), offers.changed()).await.unwrap().unwrap();
+    let offer = offers.borrow_and_update().clone().unwrap();
+    here.negotiate(&mut peer, &offer.sdp).await;
+    tokio::join!(peer.sound(&here, false), here.sound(&peer, false));
+    assert!(!offers.has_changed().unwrap());
+
+    (here.layout, peer.layout) = (Layout::default(), Layout::default());
+    let (caller, callee) = if remote_offer { (&mut peer, &mut here) } else { (&mut here, &mut peer) };
+    let local = caller.voice.new_offer().await.unwrap();
+    let offer = sdp::teams_offer(&local, caller.sending(), &mut caller.layout);
+    let plain = sdp::plain_offer(&offer, &mut callee.layout).unwrap();
+    let answer = callee.voice.answer_fresh_offer(&plain, None).await.unwrap();
+    let answer = sdp::teams_answer(&answer, &offer, callee.sending(), &callee.layout);
+    caller.voice.remote_answer(&sdp::plain_answer(&answer, &mut caller.layout).unwrap()).await;
+    tokio::join!(here.receive(&peer), peer.receive(&here));
+    sleep(Duration::from_secs(1)).await;
+    let last = peer.voice.frame("here", VideoSource::Camera).map(|f| f.serial);
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(peer.voice.frame("here", VideoSource::Camera).map(|f| f.serial), last);
+    for voice in [&here.voice, &peer.voice] {
+        assert!(voice.snapshot().participants.iter().all(|p| p.local || !p.speaking));
+    }
+    here.voice.set_microphone(false).await;
+    offers.mark_unchanged();
+    here.voice.set_call_held(false).await.unwrap();
+    tokio::join!(peer.video(&here, VideoSource::Camera, true), here.sound(&peer, true));
+    assert!(!here.voice.snapshot().microphone);
+    assert!(!here.voice.snapshot().sharing);
+    assert!(!offers.has_changed().unwrap(), "resume uses the negotiated sections");
+    here.voice.set_microphone(true).await;
+    peer.sound(&here, true).await;
+    here.voice.set_call_held(true).await.unwrap();
+    tokio::join!(peer.sound(&here, false), here.sound(&peer, false));
+    here.voice.set_call_held(false).await.unwrap();
+    tokio::join!(peer.video(&here, VideoSource::Camera, true), peer.sound(&here, true));
+    assert!(!offers.has_changed().unwrap());
+    tokio::join!(here.voice.disconnect(), peer.voice.disconnect());
+}
+
+#[tokio::test]
+#[ignore = "requires rv-voice with synthetic audio and video"]
 async fn a_share_goes_on_across_a_new_connection() {
     let mut teams = Peer::new("teams");
     let mut here = Peer::new("here");

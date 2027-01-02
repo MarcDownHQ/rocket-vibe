@@ -212,6 +212,10 @@ pub enum Command {
     SetKey {
         key: String,
     },
+    SetCallHeld {
+        held: bool,
+        request: u64,
+    },
     SetMicrophone {
         enabled: bool,
     },
@@ -327,6 +331,9 @@ impl std::fmt::Debug for Command {
                 .finish_non_exhaustive(),
             Self::ConnectPcm { .. } => f.write_str("ConnectPcm"),
             Self::SetKey { .. } => f.write_str("SetKey"),
+            Self::SetCallHeld { held, request } => {
+                f.debug_struct("SetCallHeld").field("held", held).field("request", request).finish()
+            }
             Self::SetMicrophone { enabled } => f.debug_struct("SetMicrophone").field("enabled", enabled).finish(),
             Self::SetDeafened { deafened } => f.debug_struct("SetDeafened").field("deafened", deafened).finish(),
             Self::ListDevices => f.write_str("ListDevices"),
@@ -603,6 +610,9 @@ pub enum Event {
         pictures: u64,
         packets: u64,
     },
+    CallHeld {
+        request: u64,
+    },
     /// What a call carried natively lets this side send, once joined. A LiveKit
     /// room never says: it sends both.
     CallVideo {
@@ -774,6 +784,7 @@ mod tests {
                     "muc":"muc.meet.jitsi","focus":"focus.meet.jitsi","room":"r","display_name":"Ana"}),
             ),
             (Command::SetKey { key: "a2V5".into() }, json!({"type":"set_key","key":"a2V5"})),
+            (Command::SetCallHeld { held: true, request: 7 }, json!({"type":"set_call_held","held":true,"request":7})),
             (Command::SetMicrophone { enabled: false }, json!({"type":"set_microphone","enabled":false})),
             (Command::SetDeafened { deafened: true }, json!({"type":"set_deafened","deafened":true})),
             (Command::ListDevices, json!({"type":"list_devices"})),
@@ -910,6 +921,7 @@ mod tests {
                 Event::Hello { version: VERSION, sidecar: "0.9.0".into() },
                 json!({"type":"hello","version":2,"sidecar":"0.9.0"}),
             ),
+            (Event::CallHeld { request: 7 }, json!({"type":"call_held","request":7})),
             (Event::State { state: ConnectionState::Reconnecting }, json!({"type":"state","state":"reconnecting"})),
             (
                 Event::Participants { participants: vec![participant] },
