@@ -57,6 +57,8 @@ A huddle runs natively first, in the same call window as a native Jitsi call: `r
 
 On GPUI, GTK and SwiftUI, choose **Hold** in a connected one-to-one call when Teams offers it. The call stops capture, playback and screen sharing. You can mute or unmute, leave, or choose **Resume** even while Teams is confirming Hold. The timer starts when Teams accepts. After Resume your microphone choice and camera return. Start a new share if needed.
 
+The sharing notice confirms that capture stopped as soon as you chose Hold. It stays visible even if Teams refuses the request.
+
 If Hold fails, the other person cannot hear you. Choose **Try again** if available or **Back to the call** to return without placing them on hold. If Resume fails, the call stays on hold until you retry successfully. If Teams replaces the call while held, **Back to the call** returns to the new call. Android still needs these actions.
 
 When the other person puts a one-to-one Teams call on hold, the call shows their name if available and stops your screen share, including shared sound. Start a new share after the call resumes. In a meeting, the person on hold has a label beside their name and everyone else can keep sharing.
