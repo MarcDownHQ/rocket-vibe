@@ -978,6 +978,7 @@
     "apps/mobile/ui/tappableText.tsx",
     "apps/mobile/ui/teamsCredentials.ts",
     "apps/mobile/ui/teamsRings.ts",
+    "apps/mobile/ui/teamsTransfer.tsx",
     "apps/mobile/ui/temporaryFiles.ts",
     "apps/mobile/ui/textFileCard.tsx",
     "apps/mobile/ui/theme.ts",
