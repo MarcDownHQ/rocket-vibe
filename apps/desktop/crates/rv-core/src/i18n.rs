@@ -1109,8 +1109,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     (
         "voice_share.held",
-        "Partage arrêté pour la mise en attente. Relancez-le à votre retour.",
-        "Sharing stopped for Hold. Share again when you return.",
+        "Partage arrêté : l’appel a été mis en attente.",
+        "Sharing stopped: the call was put on hold.",
     ),
     ("voice_share.blank", "Partage arrêté : aucune image à capturer.", "Sharing stopped: nothing could be captured."),
     ("voice_share.understood", "Compris", "Got it"),
@@ -2364,6 +2364,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("call.voicemail", "Messagerie vocale", "Voicemail"),
     ("call.hold", "Mettre en attente", "Hold"),
     ("call.holding", "Mise en attente…", "Putting on hold…"),
+    (
+        "call.hold_share_stopped",
+        "La demande de mise en attente a arrêté le partage. Relancez-le à votre retour.",
+        "Sharing stopped when you selected Hold. Share again when you return.",
+    ),
     ("call.on_hold", "En attente · {time}", "On hold · {time}"),
     ("call.resume", "Reprendre", "Resume"),
     ("call.resuming", "Reprise de l’appel…", "Resuming…"),

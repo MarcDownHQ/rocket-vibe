@@ -1272,7 +1272,7 @@ async fn local_hold_stops_sharing_before_using_the_latest_leg_and_only_resumes_o
     call.asked("/placed/resume", 1).await;
     let live = call.phase(HoldPhase::Live).await;
     assert!(!live.local_hold && !live.microphone && !live.sharing);
-    assert_eq!(live.share_refusal(), Some("voice_share.held"));
+    assert_eq!(live.share_refusal(), Some("call.hold_share_stopped"));
     assert!(live.hold_button(HoldAction::Hold).is_some());
     assert!(live.hold_button(HoldAction::Resume).is_none());
     assert!(call.never_asked("/placed/hold"));

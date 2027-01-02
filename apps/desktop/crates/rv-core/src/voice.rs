@@ -503,6 +503,7 @@ impl Snapshot {
             "screen_blank" => Some("voice_share.blank"),
             "screen_ended" => Some("voice_share.ended"),
             "screen_held" => Some("voice_share.held"),
+            "screen_hold_requested" => Some("call.hold_share_stopped"),
             "screen_taken" => Some("voice_share.taken"),
             _ => None,
         }
@@ -1354,7 +1355,7 @@ impl VoiceController {
             if held {
                 s.snapshot.local_hold = true;
                 if std::mem::take(&mut s.snapshot.sharing) {
-                    s.snapshot.error = Some("screen_held".into());
+                    s.snapshot.error = Some("screen_hold_requested".into());
                     s.snapshot.share_accepted = false;
                 }
             }
