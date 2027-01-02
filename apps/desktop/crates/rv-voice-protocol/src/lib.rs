@@ -784,6 +784,7 @@ mod tests {
                     "muc":"muc.meet.jitsi","focus":"focus.meet.jitsi","room":"r","display_name":"Ana"}),
             ),
             (Command::SetKey { key: "a2V5".into() }, json!({"type":"set_key","key":"a2V5"})),
+            (Command::SetCallHeld { held: true, request: 7 }, json!({"type":"set_call_held","held":true,"request":7})),
             (Command::SetMicrophone { enabled: false }, json!({"type":"set_microphone","enabled":false})),
             (Command::SetDeafened { deafened: true }, json!({"type":"set_deafened","deafened":true})),
             (Command::ListDevices, json!({"type":"list_devices"})),
@@ -920,6 +921,7 @@ mod tests {
                 Event::Hello { version: VERSION, sidecar: "0.9.0".into() },
                 json!({"type":"hello","version":2,"sidecar":"0.9.0"}),
             ),
+            (Event::CallHeld { request: 7 }, json!({"type":"call_held","request":7})),
             (Event::State { state: ConnectionState::Reconnecting }, json!({"type":"state","state":"reconnecting"})),
             (
                 Event::Participants { participants: vec![participant] },

@@ -2504,6 +2504,20 @@ mod tests {
         hear(&mut frames, true).await;
         command(Command::StopScreenShare);
         hear(&mut frames, false).await;
+
+        let video = call.video.as_mut().unwrap();
+        video.want(Source::Screen, true, Some("screen:0".into()), None);
+        video.news(Internal::ScreenReady);
+        video.attach(&pc, &factory, &session);
+        local(Ok(Command::SetScreenSound { enabled: true }), &mut call, &microphone, &mut sound);
+        hear(&mut frames, true).await;
+        call.set_held(true, &microphone, &factory).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        while frames.try_recv().is_ok() {}
+        assert!(tokio::time::timeout(Duration::from_millis(200), frames.recv()).await.is_err());
+        call.set_held(false, &microphone, &factory).unwrap();
+        assert!(call.video.as_ref().unwrap().screen.is_none());
+        hear(&mut frames, false).await;
     }
 
     #[tokio::test]

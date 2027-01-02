@@ -1101,6 +1101,21 @@ mod tests {
     }
 
     #[test]
+    fn held_audio_is_neither_played_nor_carried_over_to_resume() {
+        let mix = Mix::new();
+        let speech = vec![9000; PRIME];
+        mix.receive("1", "other", true, &speech, true);
+        assert!(mix.next().iter().any(|&s| s != 0.0));
+        mix.set_held(true);
+        mix.receive("2", "new", true, &speech, true);
+        assert!(mix.next().iter().all(|&s| s == 0.0));
+        mix.set_held(false);
+        assert!(mix.next().iter().all(|&s| s == 0.0));
+        mix.receive("2", "new", true, &speech, true);
+        assert!(mix.next().iter().any(|&s| s != 0.0));
+    }
+
+    #[test]
     fn muted_capture_detects_speech_but_returns_no_outgoing_samples() {
         let mix = Mix::new();
         mix.set_denoise(false);
