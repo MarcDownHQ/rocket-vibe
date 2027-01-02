@@ -663,7 +663,16 @@ Built (desktop):
   and playback and closes the captures. Each screen request expires on hold,
   including one waiting for Android consent or the projection service. A fresh
   peer connection keeps the audio and camera sections available through resume.
-  The Teams requests and user controls remain separate work.
+- **Local hold signalling** (DEC-20270102-b5962e). Both Teams providers retain the
+  leg's Hold and Transfer links across partial updates, including a move during
+  hold. Each call's `LocalHold` separates the press from sending the request.
+  The controller must stop media and sharing first, then confirm the call is
+  still a connected pair. Only a successful Hold reply with a trusted
+  `holdResponse.links.resume` allows Resume. A queued Resume goes there once.
+  A failed Resume keeps that address and media stays silent. A failed Hold
+  allows retry or an explicit return to the call. A 404 or 410 ends the call.
+  Late replies and completion pushes cannot reopen media. Connecting these
+  actions to the call controllers and user controls remains separate work.
 - **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
   inactive audio on every device of the remote person as a hold. Any active audio
   stream clears it. Missing directions, mute and bot updates give no evidence of a hold.
