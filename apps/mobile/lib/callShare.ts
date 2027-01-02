@@ -7,7 +7,7 @@
 import type { ShareEnd } from '@rocket-vibe/provider-api/calls';
 
 export type Share = 'off' | 'starting' | 'on';
-export type ShareNotice = ShareEnd | { why: 'blank' | 'ended' };
+export type ShareNotice = ShareEnd | { why: 'blank' | 'ended' | 'localHold' };
 export type ShareState = { taken: boolean; notice: ShareNotice | null };
 
 export class CallShare {
