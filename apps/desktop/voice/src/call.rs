@@ -1846,16 +1846,9 @@ impl Videos {
             }
             self.watched.clear();
             self.screen = None;
-            if self.camera.is_some() {
-                // Keep the negotiated sender across fresh connections without retaining the camera.
-                self.camera = Some(Local {
-                    capture: Capture::idle_camera(),
-                    chosen: None,
-                    sound: false,
-                    ready: true,
-                    track: None,
-                    attached: false,
-                });
+            if let Some(camera) = &self.camera {
+                // A new idle source can queue black frames for the next resume.
+                camera.capture.stop();
             }
         } else {
             if self.camera.take().is_some() {
@@ -1899,7 +1892,9 @@ impl Videos {
     fn news(&mut self, news: Internal) {
         match news {
             Internal::CameraReady => {
-                if let Some(local) = &mut self.camera {
+                if let Some(local) = &mut self.camera
+                    && local.capture.size() != (0, 0)
+                {
                     local.ready = true;
                 }
             }
@@ -2530,7 +2525,7 @@ mod tests {
         );
         let factory = PeerConnectionFactory::default();
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (internal, _news) = mpsc::unbounded_channel();
+        let (internal, mut news) = mpsc::unbounded_channel();
         let mut videos = Videos::new(VideoOut { frames: None, fake: true, external: true }, internal);
         let mut call = Call::new(audio::Mix::new());
         let pc = open(&factory, Vec::new(), false, tx).unwrap();
@@ -2547,7 +2542,7 @@ mod tests {
 
         let pc = call.pc.as_ref().unwrap();
         videos.want(Source::Camera, true, None, None);
-        videos.news(Internal::CameraReady);
+        videos.news(tokio::time::timeout(Duration::from_secs(2), news.recv()).await.unwrap().unwrap());
         videos.attach(pc, &factory, &session);
         assert_eq!(videos.sending(), LocalVideo { camera: true, screen: false });
         let on = offer(pc, true).await.unwrap();
