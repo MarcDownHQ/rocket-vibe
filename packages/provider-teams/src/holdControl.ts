@@ -1,11 +1,9 @@
 import type { HoldAction, HoldControl, HoldState } from '@rocket-vibe/provider-api/calls';
-import type { Caller, Doc, LegLinks, Sending } from './calling.ts';
+import type { Doc, Sending } from './calling.ts';
 import { LocalHold, type HoldRequest } from './hold.ts';
+import { TransferSession, type TransferCall } from './transferControl.ts';
 
-type Call = {
-  caller: Caller;
-  leg: () => LegLinks;
-  eligible: () => boolean;
+type Call = TransferCall & {
   sending: () => Sending;
   send: (request: HoldRequest) => Promise<{ ok: Doc } | { error: number }>;
   end: (reason: 'remote_ended' | 'connect_failed') => void;
@@ -18,6 +16,7 @@ const PEER_GRACE = 2000;
 /** Runs outside the call's serial offer queue. A media stop or a Teams reply may itself need that queue. */
 export class HoldSession {
   private readonly hold = new LocalHold();
+  transfer?: TransferSession;
   private readonly control: HoldControl;
   private readonly call: Call;
   private unlisten?: () => void;
@@ -53,12 +52,16 @@ export class HoldSession {
         this.show();
       });
     }
+    if (this.control.transfer) {
+      this.transfer = new TransferSession(this.call, this.control.transfer, this.hold, () => this.act('hold'));
+    }
     this.unlisten = this.control.listen(action => this.act(action));
     this.show();
   }
 
   stop(): void {
     this.hold.end();
+    this.transfer?.stop();
     this.unlisten?.();
     this.unlisten = undefined;
     clearTimeout(this.mediaTimer);
@@ -71,7 +74,9 @@ export class HoldSession {
   show(): void {
     const phase = this.hold.phase;
     if (phase === 'ended') return;
-    const canHold = !this.replaced && !this.restoring && this.hold.canHold(this.call.eligible(), this.call.leg());
+    const available = !this.replaced && !this.restoring;
+    const canHold = available && this.hold.canHold(this.call.peer() !== null, this.call.leg());
+    this.transfer?.refresh(available);
     if (!this.silent && !canHold) return this.control.show(null);
     const shown: HoldState['phase'] = this.restoring ? 'resuming' :
       this.confirmingReplacement || phase === 'preparing' ? 'holding' : this.replaced ? 'replaced' : phase;
@@ -79,7 +84,7 @@ export class HoldSession {
   }
 
   private act(action: HoldAction): void {
-    if (this.hold.phase === 'ended' || this.restoring || this.confirmingReplacement) return;
+    if (this.transfer?.pending || this.hold.phase === 'ended' || this.restoring || this.confirmingReplacement) return;
     if (action === 'back' && (this.replaced || this.hold.phase === 'holdFailed')) {
       this.hold.backToCall();
       this.restore();
@@ -87,7 +92,7 @@ export class HoldSession {
       const request = this.hold.resume(this.call.caller);
       if (request) void this.post(request);
     } else if (action === 'hold' && !this.replaced) {
-      const id = this.hold.begin(this.call.eligible(), this.call.leg());
+      const id = this.hold.begin(this.call.peer() !== null, this.call.leg());
       if (id === null) return;
       clearTimeout(this.peerTimer);
       this.peerTimer = undefined;
@@ -99,7 +104,7 @@ export class HoldSession {
       const prepare = () => {
         if (!quiet || waiting || this.hold.phase !== 'preparing') return;
         this.ready = undefined;
-        const request = this.hold.prepared(id, this.call.eligible(), this.call.caller, this.call.leg());
+        const request = this.hold.prepared(id, this.call.peer() !== null, this.call.caller, this.call.leg());
         if (request) void this.post(request);
         else this.show();
       };

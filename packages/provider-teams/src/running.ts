@@ -572,8 +572,12 @@ class RunningCall {
     if (engine.localHold) this.hold = new HoldSession(engine.localHold, {
       caller: this.caller,
       leg: () => this.leg,
-      eligible: () => this.answered && !this.voicemail && !this.handing && this.oneToOne()
-        && this.other !== null && !isBot(this.other) && !this.other.toLowerCase().endsWith(ECHO_BOT),
+      peer: () => this.answered && !this.voicemail && !this.handing && this.oneToOne()
+        && this.other !== null && !isBot(this.other) && !this.other.toLowerCase().endsWith(ECHO_BOT)
+        ? otherSide([...this.roster.keys()], this.other) : null,
+      id: () => this.deps.id(),
+      postTransfer: (url, body, signal) => this.deps.post(url, this.chain, body, signal),
+      finishTransfer: reason => this.end(reason, true),
       sending: () => sendingOf(engine),
       send: async ({ url, body }) => {
         try {
@@ -645,6 +649,10 @@ class RunningCall {
     }
     this.pushes.attach((envelope) => {
       if (this.done || !isCallCallback(envelope, this.caller.endpoint)) return;
+      if (typeof envelope.url === 'string' && /\/call\/transfer(Acceptance|Completion)\/?(?:\?|$)/.test(envelope.url)) {
+        this.hold?.transfer?.push(envelope);
+        return;
+      }
       const event = callPushEvent(envelope);
       if (event.kind === 'ended') this.end(endReason(event.end, this.answered), false, event.end);
       else this.step(() => this.take(event, envelope));
@@ -740,6 +748,13 @@ class RunningCall {
   /** Ends the call here: the window told `reason`, and with `leave` Teams, which did not end it, told too. */
   private end(reason: string, leave: boolean, codes?: { code: number; subCode: number }): void {
     if (this.done) return;
+    if (!leave && (codes || reason === 'remote_ended')) {
+      const outcome = this.hold?.transfer?.peerEnded();
+      if (outcome) {
+        reason = outcome;
+        leave = true;
+      }
+    }
     const by: By = leave ? 'by the app' : 'by Teams';
     this.record?.end(by, reason, codes);
     void this.engine.ended(reason);

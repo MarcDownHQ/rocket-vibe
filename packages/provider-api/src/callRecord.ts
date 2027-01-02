@@ -30,7 +30,7 @@ const KNOWN = [
   'connect_failed', 'connection_closed', 'connection_failed', 'connection_lost', 'declined', 'device_lost', 'device_not_found',
   'duplicate_identity', 'left', 'media_refused', 'meeting_ended', 'microphone_unavailable', 'no_answer', 'not_allowed', 'not_found', 'other',
   'refused', 'remote_ended', 'removed', 'screen_cancelled', 'screen_ended', 'screen_unavailable', 'stopped ringing', 'Teams takes', 'teams_signalling',
-  'terminated', 'timed_out', 'transport_replaced', 'unavailable', 'video_declined', 'voice_timeout', 'voice_unavailable',
+  'terminated', 'timed_out', 'transfer_unknown', 'transferred', 'transport_replaced', 'unavailable', 'video_declined', 'voice_timeout', 'voice_unavailable',
   'call_answer_failed', 'call_attach_failed', 'call_join_failed', 'call_link_invalid', 'call_not_answerable', 'call_not_placeable', 'call_not_running',
   'call_not_transferable', 'call_offer_invalid', 'call_offer_missing', 'call_transfer_failed', 'no_offer',
 ] as const;

@@ -680,8 +680,15 @@ Built (desktop):
   as does the original peer leaving after acceptance. A timeout after
   acceptance gives an unknown result. Refusal, a failed completion or
   30 seconds without acceptance leaves the call held for retry or Resume.
-  Controllers still need to send the request, route pushes, drive deadlines
-  and leave the original call. Live interoperability remains unverified.
+  Live interoperability remains unverified.
+- **TypeScript transfer controller** (DEC-20270102-12ec3e). An engine can supply
+  `localHold.transfer` to open a chooser and confirm a target. Opening starts
+  Hold unless the call is already held. Cancelling leaves the call held.
+  The controller checks the current peer and leg before sending. It processes
+  callbacks and deadlines outside the offer queue and blocks Resume while a
+  result is pending. Leave stops the request and its timer. On success or an
+  unknown outcome the engine receives the final status before the original
+  call ends. The Android controls and desktop controller remain to be wired.
 - **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
   `localHold` to receive status and connect call actions. The media stop starts
   immediately. A share stop can take up to two seconds to be acknowledged.
