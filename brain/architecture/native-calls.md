@@ -688,7 +688,14 @@ Built (desktop):
   callbacks and deadlines outside the offer queue and blocks Resume while a
   result is pending. Leave stops the request and its timer. On success or an
   unknown outcome the engine receives the final status before the original
-  call ends. The Android controls and desktop controller remain to be wired.
+  call ends.
+- **Desktop transfer controller** (DEC-20270102-04922f). The hold loop exposes
+  `TransferAction` and `Snapshot.call_transfer` for a connected pair with
+  both links. It checks the peer again before sending and uses the current
+  address. A separate push receiver preserves the order of acceptance and
+  hang-up even during a stalled media negotiation. Only success or an
+  unknown result retains the target name after teardown. Android and
+  desktop transfer controls still need to be wired.
 - **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
   `localHold` to receive status and connect call actions. The media stop starts
   immediately. A share stop can take up to two seconds to be acknowledged.
