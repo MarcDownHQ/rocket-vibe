@@ -217,6 +217,7 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         shown: RefCell::new(None),
         sharer: Rc::new(RefCell::new(String::new())),
         picker: RefCell::default(),
+        share_window: Default::default(),
     });
     let bar = Rc::new(bar);
 
@@ -245,18 +246,21 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         let Some(window) = over.upgrade() else { return };
         let voice = v.clone();
         let parent = window.downgrade();
-        let picker = share_picker(&v, &window, move |source, quality| {
+        let state = s.clone();
+        let picker = share_picker(&v, &window, move |source, quality, minimize| {
             let Some(window) = parent.upgrade() else { return };
             let start = {
-                let voice = voice.clone();
+                let (voice, state, parent) = (voice.clone(), state.clone(), parent.clone());
                 move |presenter| {
-                    let (voice, source) = (voice.clone(), source.clone());
-                    glib::spawn_future_local(async move {
-                        on_tokio(
-                            async move { voice.start_screen_share_replacing(source, Some(quality), presenter).await },
-                        )
-                        .await
-                    });
+                    let Some(window) = parent.upgrade() else { return };
+                    let Some(request) = voice.prepare_screen_share(source.clone(), Some(quality), presenter) else {
+                        return;
+                    };
+                    state.share_window.starting(minimize);
+                    if minimize {
+                        window.minimize();
+                    }
+                    glib::spawn_future_local(on_tokio(request));
                 }
             };
             let Some(presenter) = voice.screen_presenter() else { return start(None) };
@@ -337,6 +341,9 @@ fn show(window: adw::Window, call: Call, title: &str, names: Names, fallback: Rc
         loop {
             let snapshot = v.snapshot();
             let Some(window) = w.upgrade() else { return };
+            if !s.closed.get() && s.share_window.restore(&snapshot) {
+                window.unminimize();
+            }
             if let Some((session, room)) = chat.as_ref().and_then(WindowCall::chat) {
                 let opened = Opened {
                     window: window.clone(),
@@ -475,6 +482,7 @@ struct State {
     sharer: Rc<RefCell<String>>,
     /// What to share, being chosen.
     picker: RefCell<glib::WeakRef<adw::Dialog>>,
+    share_window: rv_desktop::voice::ShareWindow,
 }
 
 fn render(voice: &VoiceController, cards: &TileGrid, stage: &gtk::Box, state: &State, people: &[Occupant]) {

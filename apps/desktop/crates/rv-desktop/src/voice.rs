@@ -10,7 +10,7 @@ use rv_core::native::NativeSession;
 use rv_core::native::crypto::enrollment::rooms;
 use rv_core::native::security::Guard;
 use rv_core::voice::{
-    ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenQuality, Share, Snapshot, VideoSource, VoiceKeys,
+    ConnectionState, Device, Ended, LOCAL_PREVIEW, ScreenKind, ScreenQuality, Share, Snapshot, VideoSource, VoiceKeys,
 };
 use rv_core::voice_prefs::VoicePrefs;
 use rv_protocol::voice::{RingState, VoiceRing};
@@ -416,6 +416,30 @@ pub fn save_listening(session: &NativeSession) {
 /// Whether the hold music plays while alone in a call.
 pub fn hold_music() -> bool {
     prefs().hold_music()
+}
+
+pub fn minimize_choice(teams: bool, source: Option<ScreenKind>) -> Option<bool> {
+    match (teams, source) {
+        (true, Some(ScreenKind::Screen)) => Some(true),
+        (true, None) => Some(false),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct ShareWindow(std::cell::Cell<bool>);
+
+impl ShareWindow {
+    pub fn starting(&self, minimized: bool) {
+        self.0.set(minimized);
+    }
+
+    pub fn restore(&self, snapshot: &Snapshot) -> bool {
+        if snapshot.ended.is_some() || snapshot.sharing_live() {
+            self.0.set(false);
+        }
+        !snapshot.sharing && self.0.replace(false)
+    }
 }
 
 pub fn share_quality() -> ScreenQuality {

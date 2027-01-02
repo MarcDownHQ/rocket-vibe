@@ -537,7 +537,7 @@ fn share_source(voice: &VoiceController, source: &ScreenSource, title: &str, ico
 pub(crate) fn share_picker(
     voice: &VoiceController,
     parent: &impl IsA<gtk::Widget>,
-    start: impl Fn(Option<String>, ScreenQuality) + 'static,
+    start: impl Fn(Option<String>, ScreenQuality, bool) + 'static,
 ) -> adw::Dialog {
     const HEIGHTS: [u32; 3] = [720, 1080, 1440];
     const RATES: [u32; 3] = [15, 30, 60];
@@ -572,6 +572,8 @@ pub(crate) fn share_picker(
     let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     column.append(&status);
     column.append(&stack);
+    let minimize = gtk::CheckButton::builder().label(t("call.minimize_share")).margin_start(16).visible(false).build();
+    column.append(&minimize);
     column.append(&footer);
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
@@ -584,7 +586,9 @@ pub(crate) fn share_picker(
         .build();
     let chosen: Rc<RefCell<Option<String>>> = Rc::default();
     let (picked, dialog_ref) = (chosen.clone(), dialog.downgrade());
+    let check = minimize.clone();
     share.connect_clicked(move |_| {
+        let minimize = check.is_visible() && check.is_active();
         let quality = ScreenQuality {
             height: HEIGHTS[(resolution.selected() as usize).min(2)],
             fps: RATES[(rate.selected() as usize).min(2)],
@@ -593,7 +597,7 @@ pub(crate) fn share_picker(
         if let Some(dialog) = dialog_ref.upgrade() {
             dialog.close();
         }
-        start(picked.borrow().clone(), quality);
+        start(picked.borrow().clone(), quality, minimize);
     });
     let (lister, page, share_weak) = (voice.clone(), voice.clone(), share.downgrade());
     let (status_weak, stack_weak) = (status.downgrade(), stack.downgrade());
@@ -606,6 +610,10 @@ pub(crate) fn share_picker(
         };
         let sources = match listed {
             Ok(sources) if sources.is_empty() => {
+                if let Some(default) = voice::minimize_choice(page.is_external_call(), None) {
+                    minimize.set_active(default);
+                    minimize.set_visible(true);
+                }
                 share.set_sensitive(true);
                 return status.set_label(t("voice_share.portal"));
             }
@@ -614,6 +622,8 @@ pub(crate) fn share_picker(
         };
         status.set_visible(false);
         stack.set_visible(true);
+        let screen_choice = voice::minimize_choice(page.is_external_call(), Some(ScreenKind::Screen));
+        minimize.set_active(screen_choice.unwrap_or(false));
         for (kind, name, icon) in [
             (ScreenKind::Screen, "voice_share.screens", "video-display-symbolic"),
             (ScreenKind::Window, "voice_share.windows", "window-new-symbolic"),
@@ -642,13 +652,15 @@ pub(crate) fn share_picker(
                 };
                 grid.insert(&share_source(&page, source, &title, icon), -1);
             }
-            let (picked, ready) = (chosen.clone(), share.downgrade());
-            grid.connect_child_activated(move |_, child| {
-                picked.replace(ids.get(child.index() as usize).cloned());
+            let (picked, ready, check) = (chosen.clone(), share.downgrade(), minimize.clone());
+            let sync = move |grid: &gtk::FlowBox| {
+                let id = grid.selected_children().first().and_then(|child| ids.get(child.index() as usize)).cloned();
                 if let Some(share) = ready.upgrade() {
-                    share.set_sensitive(true);
+                    share.set_sensitive(id.is_some());
                 }
-            });
+                check.set_visible(kind == ScreenKind::Screen && screen_choice.is_some());
+                picked.replace(id);
+            };
             let scroll = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
@@ -661,9 +673,22 @@ pub(crate) fn share_picker(
                 && let Some(first) = grid.child_at_index(0)
             {
                 grid.select_child(&first);
-                chosen.replace(mine.first().map(|s| s.id.clone()));
-                share.set_sensitive(true);
             }
+            if stack.visible_child_name().as_deref() == Some(name) {
+                sync(&grid);
+            }
+            let current = stack.downgrade();
+            let selected = sync.clone();
+            grid.connect_selected_children_changed(move |grid| {
+                if current.upgrade().is_some_and(|s| s.visible_child_name().as_deref() == Some(name)) {
+                    selected(grid);
+                }
+            });
+            stack.connect_visible_child_name_notify(move |stack| {
+                if stack.visible_child_name().as_deref() == Some(name) {
+                    sync(&grid);
+                }
+            });
         }
     });
     crate::widgets::present(&dialog, Some(parent));
@@ -1057,7 +1082,7 @@ impl ChatPage {
                     return;
                 }
                 let page = weak.clone();
-                share_picker(session.voice(), &this.split, move |source, quality| {
+                share_picker(session.voice(), &this.split, move |source, quality, _| {
                     if let Some(this) = page.upgrade() {
                         this.start_share(source, quality);
                     }

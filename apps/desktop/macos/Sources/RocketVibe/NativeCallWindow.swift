@@ -33,6 +33,7 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.center()
         window.delegate = self
+        handle.window = window
         let account = app?.sessionId
         let view = NativeCallView(handle: handle, title: title, chat: app == nil ? nil : chat,
                                   outgoing: outgoing || call.teamsOutgoing(), waitForPeer: waitForPeer,
@@ -60,6 +61,25 @@ final class NativeCallWindow: NSObject, NSWindowDelegate {
 @Observable
 private final class CallHandle {
     let viewer = PresentationWindow()
+    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored private var minimizedForShare = false
+
+    func minimize() {
+        guard let window, window.styleMask.contains(.miniaturizable), !window.isMiniaturized else { return }
+        minimizedForShare = true
+        window.miniaturize(nil)
+    }
+
+    func updateShare(_ state: JitsiCallState) {
+        guard minimizedForShare else { return }
+        if state.sharingLive || state.ended || window?.isMiniaturized == false {
+            minimizedForShare = false
+        } else if state.shareNotice != nil {
+            minimizedForShare = false
+            window?.deminiaturize(nil)
+        }
+    }
+
     var call: JitsiCallSession
     init(_ call: JitsiCallSession) { self.call = call }
 }
@@ -292,7 +312,7 @@ private struct NativeCallView: View {
                             if sharing { Task { await call.stopScreenShare() } } else { picker = true }
                         }
                         .modalOverlay(isPresented: $picker, style: .sheet(width: 680, height: 520)) {
-                            SharePicker(target: ShareTarget(call))
+                            SharePicker(target: ShareTarget(call), minimize: call.isTeams() ? handle.minimize : nil)
                         }
                     }
                     if call.isTeams() && connectedAt == nil {
@@ -319,6 +339,7 @@ private struct NativeCallView: View {
         .onReceive(tick) { _ in
             let next = call.state()
             handle.viewer.update(next)
+            handle.updateShare(next)
             if chat == nil, let rid = call.teamsRoom(), let resolved = resolveChat(rid) { chat = resolved }
             let answered = waitForPeer && next.members.contains { !$0.local }
             if next.ended || answered || next.reconnecting || Date().timeIntervalSince(ringingSince) >= 90
