@@ -9,7 +9,8 @@ use crate::{RvError, on_tokio};
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
 use rv_core::voice::{
-    ConnectionState, Ended, HoldAction, LOCAL_PREVIEW, ScreenQuality, VideoSource, VoiceController, thumbnail,
+    ConnectionState, Ended, HoldAction, LOCAL_PREVIEW, ScreenQuality, TransferAction, VideoSource, VoiceController,
+    thumbnail,
 };
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -67,7 +68,19 @@ pub(crate) async fn start_huddle(
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CallTransferTarget {
+    pub id: String,
+    pub name: String,
+    pub label: String,
+    pub confirmation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct JitsiCallState {
+    pub transfer_peer: Option<String>,
+    pub transfer_label: Option<String>,
+    pub transfer_button: Option<String>,
+    pub can_cancel_transfer: bool,
     pub ringing: bool,
     pub progress_label: Option<String>,
     pub hold_label: Option<String>,
@@ -154,6 +167,41 @@ impl JitsiCallSession {
         on_tokio(async move { call.link().await }).await
     }
 
+    pub fn choose_transfer(&self) {
+        self.voice.transfer_action(TransferAction::Choose);
+    }
+
+    pub fn cancel_transfer(&self) {
+        self.voice.transfer_action(TransferAction::Cancel);
+    }
+
+    pub fn confirm_transfer(&self, peer: String, target: CallTransferTarget) {
+        self.voice.confirm_transfer(&peer, target.id, target.name);
+    }
+
+    pub async fn transfer_targets(&self, peer: String, query: String) -> Option<Vec<CallTransferTarget>> {
+        let call = self.teams.clone()?;
+        let snapshot = self.voice.snapshot();
+        if snapshot.transfer_peer() != Some(&peer) {
+            return None;
+        }
+        on_tokio(async move {
+            let results = call.transfer_targets(&snapshot, &query).await.ok()?;
+            Some(
+                results
+                    .into_iter()
+                    .map(|t| CallTransferTarget {
+                        id: t.id,
+                        name: t.name,
+                        label: t.label,
+                        confirmation: t.confirmation,
+                    })
+                    .collect(),
+            )
+        })
+        .await
+    }
+
     pub fn hold_call(&self) {
         self.voice.hold_action(HoldAction::Hold);
     }
@@ -178,6 +226,10 @@ impl JitsiCallSession {
         });
         let listening = self.voice.listening();
         JitsiCallState {
+            transfer_peer: snapshot.transfer_peer().map(str::to_owned),
+            transfer_label: snapshot.transfer_label(),
+            transfer_button: snapshot.transfer_button().map(str::to_owned),
+            can_cancel_transfer: snapshot.can_cancel_transfer(),
             ringing: snapshot.ringing(),
             progress_label: snapshot.progress_label().map(str::to_owned),
             hold_label: snapshot.hold_label(),
