@@ -1,6 +1,6 @@
 import { AudioModule } from 'expo-audio';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +22,7 @@ import { teamsCallEnd, teamsRequestFailure, teamsRetryTarget } from '../../lib/t
 import { CallAttempt } from '../../lib/callAttempt.ts';
 import { callLink } from '../../lib/callLink.ts';
 import { callShare } from '../../lib/callShare.ts';
-import { canStartShare, onStage, screenPresenter } from '../../lib/callStage.ts';
+import { canStartShare, livePreview, onStage, screenPresenter } from '../../lib/callStage.ts';
 import { dismissible } from '../../ui/alerts.ts';
 import { sameOrigin, originOf } from '../../lib/origin.ts';
 import { VoiceNative, VoiceVideoView, type ExternalMedia, type VoiceSnapshot } from '../../modules/voice/index.ts';
@@ -801,6 +801,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
   const [volume, setVolume] = useState(1);
   const [noise, setNoise] = useState(true);
   const [screenAspect, setScreenAspect] = useState(0);
+  const { taken } = useSyncExternalStore(callShare.subscribe, callShare.get);
   useEffect(() => {
     if (client.kind !== 'teams') return;
     const sub = VoiceNative?.addListener('media', news => {
@@ -878,6 +879,7 @@ function NativeCall({ c, client, progress, snapshot, onClose }: { progress: Call
       <SharingBanner c={c} engine={snapshot} onStop={() => void VoiceNative?.stopScreenShare()} />
       {sharer !== undefined && VoiceVideoView !== null ? (
         <ScreenStage c={c} client={null} sharer={sharer} cards={cards}
+          liveUid={client.kind === 'teams' ? livePreview(snapshot, taken) : undefined}
           zoomAspect={client.kind === 'teams' && !sharing?.local ? screenAspect : undefined} />
       ) : (
         <View style={styles.grid} onLayout={e => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>

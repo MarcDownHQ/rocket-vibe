@@ -386,7 +386,7 @@ export function SharingBanner({ c, engine, onStop }: { c: Colors; engine: { shar
   );
 }
 
-function FullscreenVideo({ uid, source, close, zoomAspect }: { uid: string; source: 'screen' | 'camera'; close: () => void; zoomAspect?: number }) {
+function FullscreenVideo({ uid, source, close, zoomAspect, outline }: { outline?: string; uid: string; source: 'screen' | 'camera'; close: () => void; zoomAspect?: number }) {
   const t = useT();
   useEffect(() => {
     void VoiceNative?.followRotation?.(true);
@@ -401,7 +401,7 @@ function FullscreenVideo({ uid, source, close, zoomAspect }: { uid: string; sour
           <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
         </ShareZoom>
       ) : (
-        <Pressable style={styles.fullscreen} onPress={close} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
+        <Pressable style={[styles.fullscreen, outline !== undefined && { borderWidth: 3, borderColor: outline }]} onPress={close} accessibilityRole="button" accessibilityLabel={t('voice.exitFullscreen')}>
           <VoiceVideoView identity={uid} source={source} fit="contain" style={StyleSheet.absoluteFill} />
         </Pressable>
       )}
@@ -413,18 +413,20 @@ function FullscreenVideo({ uid, source, close, zoomAspect }: { uid: string; sour
  * A shared screen on a stage that goes full screen at a tap, the people in a
  * narrow column at its right, cameras as thumbnails.
  */
-export function ScreenStage({ c, client, sharer, cards, press, zoomAspect }: {
+export function ScreenStage({ c, client, sharer, cards, press, zoomAspect, liveUid }: {
+  liveUid?: string;
   zoomAspect?: number;
   c: Colors; client: RestClient | null; sharer: VoiceCard; cards: VoiceCard[]; press?: (card: VoiceCard) => (() => void) | undefined;
 }) {
   const t = useT();
   const [fullscreen, setFullscreen] = useState(false);
   const [pictured, setPictured] = useState(false);
+  const live = liveUid === sharer.uid;
   if (VoiceVideoView === null) return null;
   return (
     <>
       <View style={styles.shareRow}>
-        <Pressable style={[styles.stage, { backgroundColor: c.deepCard, borderColor: c.border }]} onPress={() => setFullscreen(true)}
+        <Pressable style={[styles.stage, { backgroundColor: c.deepCard, borderColor: c.border }, live && { borderWidth: 3, borderColor: c.alert }]} onPress={() => setFullscreen(true)}
           accessibilityRole="button" accessibilityLabel={t('voice.fullscreen')}>
           <VoiceVideoView identity={sharer.uid} source="screen" fit="contain" style={StyleSheet.absoluteFill}
             onPicture={event => setPictured(event.nativeEvent.shown)} />
@@ -439,16 +441,16 @@ export function ScreenStage({ c, client, sharer, cards, press, zoomAspect }: {
           <Text style={[styles.stageFull, { color: c.text, backgroundColor: c.background }]}>⛶</Text>
         </Pressable>
         <ScrollView style={styles.strip} contentContainerStyle={styles.stripContent} showsVerticalScrollIndicator={false}>
-          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} screen={card.screen && card.uid !== sharer.uid} onLongPress={press?.(card)} />)}
+          {cards.map(card => <MiniCard key={card.uid} c={c} client={client} card={card} screen={card.screen && card.uid !== sharer.uid} live={card.uid === liveUid} onLongPress={press?.(card)} />)}
         </ScrollView>
       </View>
-      {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" zoomAspect={zoomAspect} close={() => setFullscreen(false)} />}
+      {fullscreen && <FullscreenVideo uid={sharer.uid} source="screen" outline={live ? c.alert : undefined} zoomAspect={zoomAspect} close={() => setFullscreen(false)} />}
     </>
   );
 }
 
 /** Someone beside a shared screen: their own screen when it is not the one on the stage, a small camera, or the avatar, and the name. */
-function MiniCard({ c, client, card, screen, onLongPress }: { c: Colors; client: RestClient | null; card: VoiceCard; screen: boolean; onLongPress?: () => void }) {
+function MiniCard({ c, client, card, screen, live, onLongPress }: { live: boolean; c: Colors; client: RestClient | null; card: VoiceCard; screen: boolean; onLongPress?: () => void }) {
   const camera = useCameraFullscreen(card, c);
   const border = useVoiceGlow(card.speaking);
   return (
@@ -456,7 +458,7 @@ function MiniCard({ c, client, card, screen, onLongPress }: { c: Colors; client:
       onLongPress={onLongPress} delayLongPress={350} style={[styles.mini, { backgroundColor: c.card, borderColor: c.border }]}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.miniGlow, { borderColor: c.online }, border]} />
       {(screen || card.camera) && VoiceVideoView !== null ? (
-        <View style={styles.miniCamera}>
+        <View style={[styles.miniCamera, screen && live && { borderWidth: 3, borderColor: c.alert }]}>
           <VoiceVideoView identity={card.uid} source={screen ? 'screen' : 'camera'} fit={screen ? 'contain' : 'cover'} style={StyleSheet.absoluteFill} />
         </View>
       ) : (
