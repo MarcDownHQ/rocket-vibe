@@ -18,7 +18,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
-use rv_core::voice::{ConnectionState, NativeCall, ScreenQuality, Snapshot, VoiceController};
+use rv_core::voice::{ConnectionState, HoldAction, NativeCall, ScreenQuality, Snapshot, VoiceController};
 use rv_core::whatsapp_session::{WaSession, WaTarget};
 use rv_desktop::i18n::{t, tf};
 use rv_desktop::on_tokio;
@@ -430,6 +430,21 @@ impl Render for CallView {
         let mut shown = vec![Control::Microphone, Control::Menu, Control::Deafen];
         shown.extend(camera.then_some(Control::Camera));
         shown.extend(screen.then_some(Control::Screen));
+        let hold_buttons: Vec<_> = [HoldAction::Hold, HoldAction::Resume, HoldAction::Back]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, action)| {
+                let label = self.snapshot.hold_button(action)?;
+                let voice = self.voice.clone();
+                Some(
+                    Button::new(("teams-hold", index))
+                        .h(px(36.))
+                        .px(px(14.))
+                        .label(label)
+                        .on_click(move |_, _, _| voice.hold_action(action)),
+                )
+            })
+            .collect();
         let cancelling = self.teams.is_some() && self.connected_at.is_none();
         if !cancelling {
             shown.push(Control::Leave);
@@ -557,6 +572,9 @@ impl Render for CallView {
                 (None, None) => column.child(self.tiles().flex_1()),
             })
             .when(finished_teams, |column| column.child(div().flex_1()))
+            .when(self.ended.is_none() && !hold_buttons.is_empty(), |column| {
+                column.child(div().flex_none().flex().flex_wrap().justify_center().gap(px(8.)).children(hold_buttons))
+            })
             .when(self.ended.is_none(), |column| {
                 column.child(controls("call", &self.snapshot, &shown, true, on).justify_center().when(
                     cancelling,

@@ -8,7 +8,9 @@ use crate::native_voice::{VoiceFrame, VoiceMember, VoiceSource, frame, sources};
 use crate::{RvError, on_tokio};
 use rv_core::session::Session;
 use rv_core::teams_call::WindowCall;
-use rv_core::voice::{ConnectionState, Ended, LOCAL_PREVIEW, ScreenQuality, VideoSource, VoiceController, thumbnail};
+use rv_core::voice::{
+    ConnectionState, Ended, HoldAction, LOCAL_PREVIEW, ScreenQuality, VideoSource, VoiceController, thumbnail,
+};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -68,6 +70,10 @@ pub(crate) async fn start_huddle(
 pub struct JitsiCallState {
     pub ringing: bool,
     pub progress_label: Option<String>,
+    pub hold_label: Option<String>,
+    pub hold_button: Option<String>,
+    pub resume_button: Option<String>,
+    pub back_button: Option<String>,
     pub connected: bool,
     /// The sidecar lost the call and is joining it again.
     pub reconnecting: bool,
@@ -148,6 +154,18 @@ impl JitsiCallSession {
         on_tokio(async move { call.link().await }).await
     }
 
+    pub fn hold_call(&self) {
+        self.voice.hold_action(HoldAction::Hold);
+    }
+
+    pub fn resume_call(&self) {
+        self.voice.hold_action(HoldAction::Resume);
+    }
+
+    pub fn back_to_call(&self) {
+        self.voice.hold_action(HoldAction::Back);
+    }
+
     pub fn dismiss_share_notice(&self) {
         self.voice.dismiss_share_notice();
     }
@@ -162,6 +180,10 @@ impl JitsiCallSession {
         JitsiCallState {
             ringing: snapshot.ringing(),
             progress_label: snapshot.progress_label().map(str::to_owned),
+            hold_label: snapshot.hold_label(),
+            hold_button: snapshot.hold_button(HoldAction::Hold).map(str::to_owned),
+            resume_button: snapshot.hold_button(HoldAction::Resume).map(str::to_owned),
+            back_button: snapshot.hold_button(HoldAction::Back).map(str::to_owned),
             alone: snapshot.alone(),
             input_volume: listening.input_volume,
             noise_suppression: listening.noise_suppression,
