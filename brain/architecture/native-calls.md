@@ -671,8 +671,18 @@ Built (desktop):
   `holdResponse.links.resume` allows Resume. A queued Resume goes there once.
   A failed Resume keeps that address and media stays silent. A failed Hold
   allows retry or an explicit return to the call. A 404 or 410 ends the call.
-  Late replies and completion pushes cannot reopen media. Connecting these
-  actions to the call controllers and user controls remains separate work.
+  Late replies and completion pushes cannot reopen media.
+- **TypeScript hold controller** (DEC-20270102-8e3fd0). An engine can supply
+  `localHold` to receive status and connect call actions. The media stop starts
+  immediately. A share stop can take up to two seconds to be acknowledged.
+  Failure to confirm a media change within two seconds ends the call. Requests
+  run outside the offer queue, so the call can move or end during a hold.
+  A replacement keeps media closed until an explicit return. The controller
+  retains remote hold evidence and shows it only if it persists two seconds
+  after resume. In a one-to-one call it excludes newly appearing bot IDs
+  (`28:`) during this interval from the participant list until they leave.
+  This assumes those bots provide hold music. The native controls and desktop
+  controller still need connecting. No app exposes a local Hold button yet.
 - **Remote hold** (DEC-20270102-42347d). For a one-to-one call the clients interpret
   inactive audio on every device of the remote person as a hold. Any active audio
   stream clears it. Missing directions, mute and bot updates give no evidence of a hold.
