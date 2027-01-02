@@ -17,7 +17,11 @@ def copyVoiceSounds = tasks.register('copyVoiceSounds', Copy) {
 android {
   namespace 'com.rocketvibe.voice'
   ndkVersion rootProject.ext.ndkVersion
-  defaultConfig { versionCode 1; versionName '1.0.0' }
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  }
   sourceSets { main { res.srcDirs += generatedRes } }
   sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('generated/jniLibs')
 }
@@ -46,4 +50,6 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   implementation 'io.livekit:livekit-android:2.29.0'
   testImplementation 'junit:junit:4.13.2'
+  androidTestImplementation 'androidx.test:runner:1.6.2'
+  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }

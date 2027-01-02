@@ -9,6 +9,7 @@ test('the hold music plays alone once connected, and stops for company', () => {
   const me = member('me', true);
   assert.equal(holdMusic({ state: 'connecting', participants: [me] }, false, true), false, 'never while connecting');
   assert.equal(holdMusic({ state: 'connected', participants: [me] }, false, true), true);
+  assert.equal(holdMusic({ state: 'connected', participants: [me], localHold: true }, false, true), false);
   assert.equal(holdMusic({ state: 'connected', participants: [me] }, true, true), false, 'the ringback has the floor');
   assert.equal(holdMusic({ state: 'connected', participants: [me] }, false, false), false, 'turned off');
   assert.equal(holdMusic({ state: 'connected', participants: [me, member('me')] }, false, true), true, 'this account elsewhere is no company');
