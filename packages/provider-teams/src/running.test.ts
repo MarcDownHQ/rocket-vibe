@@ -660,6 +660,82 @@ describe('this side shares its screen in a Teams call', () => {
     return { ...call, describes, roster: (participants: Doc) => call.push(call.link, 'conversation/rosterUpdate', { participants }) };
   };
 
+  test('a move retires both callbacks even after this side offers again', async () => {
+    const call = await withBob();
+    try {
+      await call.shares(true);
+      const old = call.asked('/placed/offer')[0];
+      await call.offered(ANSWER, 'moved');
+      const stale = { mediaAnswer: {
+        mediaContent: { blob: ANSWER, contentType: 'application/sdp-ngc-1.0' },
+        links: { mediaAcknowledgement: HOST + '/stale', mediaRenegotiation: HOST + '/wrong' },
+      } };
+      await call.push(call.link, 'call/mediaAnswer', stale);
+      call.offers();
+      await call.settle();
+      const next = call.asked('/placed/offer')[1];
+      assert.equal(at(next, 'mediaNegotiation.mediaContent.contentType'), 'application/sdp-ngc-0.5');
+      const current = at(next, 'mediaNegotiation.links.mediaAnswer');
+      assert.notEqual(current, at(old, 'mediaNegotiation.links.mediaAnswer'));
+      await call.push(at(old, 'mediaNegotiation.links.rejection'), 'call/rejection', { mediaNegotiationFailure: { code: 488 } });
+      await call.push(at(old, 'mediaNegotiation.links.mediaAnswer'), 'call/mediaAnswer', stale);
+      assert.equal(call.asked('/stale').length, 0);
+      assert.equal(call.share.accepted, false);
+      assert.deepEqual(call.share.ended, []);
+      await call.push(current, 'call/mediaAnswer', { mediaAnswer: { mediaContent: { blob: ANSWER } } });
+      assert.equal(call.share.accepted, true);
+      await call.shares(false);
+      assert.equal(at(call.asked('/placed/offer')[2], 'mediaNegotiation.mediaContent.contentType'), 'application/sdp-ngc-0.5');
+    } finally {
+      await call.hangUp();
+    }
+  });
+
+  test('a 406 during a move retries on the new leg, then stops on success', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const call = await inMeeting(true);
+    try {
+      call.refuses.set('/placed/describe', 406);
+      await call.shares(true);
+      for (let i = 0; i < 5; i++) { t.mock.timers.tick(2000); await call.settle(); }
+      assert.equal(call.asked('/placed/describe').length, 6);
+      await call.push(call.link, 'call/mediaAcknowledgement', { mediaAcknowledgement: {
+        links: { updateMediaDescriptions: HOST + '/moved/describe' },
+      } });
+      t.mock.timers.tick(2000);
+      await call.settle();
+      assert.equal(call.share.accepted, true);
+      t.mock.timers.tick(31_000);
+      await call.settle();
+      assert.equal(call.asked('/moved/describe').length, 1);
+    } finally {
+      await call.hangUp();
+    }
+  });
+
+  test('a refused description stops after 30 seconds for 406, five conflicts or one permanent error', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    for (const [status, posts, seconds] of [[406, 15, 30], [491, 5, 8], [403, 1, 0]] as const) {
+      const call = await inMeeting(true);
+      try {
+        call.refuses.set('/placed/describe', status);
+        await call.shares(true);
+        for (let i = 0; i < seconds; i += 2) {
+          assert.deepEqual(call.share.ended, []);
+          t.mock.timers.tick(2000);
+          await call.settle();
+        }
+        assert.equal(call.asked('/placed/describe').length, posts);
+        assert.deepEqual(call.share.ended, [{ why: 'refused' }]);
+        call.refuses.clear();
+        await call.shares(true);
+        assert.equal(call.share.accepted, true);
+      } finally {
+        await call.hangUp();
+      }
+    }
+  });
+
   test('it is taken once Teams answers its offer, and one refused ends', async () => {
     const call = await withBob();
     await call.shares(true);

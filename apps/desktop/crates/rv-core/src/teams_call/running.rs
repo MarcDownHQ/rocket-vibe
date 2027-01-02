@@ -1756,6 +1756,26 @@ mod tests {
     }
 
     #[test]
+    fn description_retries_keep_the_first_deadline_and_stop_on_permanent_refusal() {
+        let start = Instant::now();
+        let mut retry = DescriptionRetry::default();
+        for sec in (0..30).step_by(2) {
+            let at = start + Duration::from_secs(sec);
+            retry.refused(406, at, at);
+            assert!(!retry.stopped);
+            assert_eq!(retry.again, Some(at + ROUTE_CHECK));
+        }
+        assert!(retry.expired(start + Duration::from_secs(30)));
+        let mut conflict = DescriptionRetry::default();
+        for count in 1..=5 {
+            conflict.refused(491, start, start);
+            assert_eq!(conflict.stopped, count == 5);
+        }
+        retry.refused(403, start, start);
+        assert!(retry.stopped);
+    }
+
+    #[test]
     fn an_offer_refused_for_another_negotiation_goes_again_for_90_s() {
         let pressed = Instant::now();
         let (mut retry, mut now, mut waits) = (Retry::default(), pressed, Vec::new());
