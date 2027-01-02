@@ -1777,6 +1777,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_changed_presenter_rejects_the_request_before_the_call_can_minimize() {
+        let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
+        voice.inner.update(|s| {
+            s.external_call = true;
+            s.snapshot.room = Some("call".into());
+            s.snapshot.state = ConnectionState::Connected;
+            s.snapshot.participants.push(Participant { screen: true, ..person("bob", false) });
+        });
+        let previous = voice.screen_presenter();
+        voice.inner.update(|s| s.snapshot.participants[0].identity = "cat".into());
+        assert!(voice.prepare_screen_share(None, None, previous).is_none());
+        assert!(!voice.snapshot().sharing);
+        let request = voice.prepare_screen_share(None, None, voice.screen_presenter()).unwrap();
+        assert_eq!(voice.snapshot().share(), Share::Starting);
+        assert!(voice.prepare_screen_share(None, None, None).is_none());
+        request.await;
+    }
+
+    #[tokio::test]
     async fn a_first_share_can_start_while_connecting_but_a_takeover_must_wait() {
         let voice = VoiceController::with_sidecar(PathBuf::from("unused"), vec![]);
         voice.inner.update(|s| {

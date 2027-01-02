@@ -640,6 +640,42 @@ mod tests {
     }
 
     #[test]
+    fn only_a_known_teams_screen_minimizes_by_default() {
+        assert_eq!(minimize_choice(true, Some(ScreenKind::Screen)), Some(true));
+        assert_eq!(minimize_choice(true, None), Some(false));
+        assert_eq!(minimize_choice(true, Some(ScreenKind::Window)), None);
+        for kind in [None, Some(ScreenKind::Screen), Some(ScreenKind::Window)] {
+            assert_eq!(minimize_choice(false, kind), None);
+        }
+    }
+
+    #[test]
+    fn cancelling_before_the_share_goes_live_restores_only_the_window_we_minimized() {
+        let window = ShareWindow::default();
+        let mut call = connected(&[("me", true)]);
+        window.starting(false);
+        assert!(!window.restore(&call));
+        window.starting(true);
+        call.sharing = true;
+        assert!(!window.restore(&call));
+        call.sharing = false;
+        assert!(window.restore(&call));
+        assert!(!window.restore(&call));
+
+        window.starting(true);
+        call.sharing = true;
+        call.share_accepted = true;
+        call.participants[0].screen = true;
+        assert!(!window.restore(&call));
+        call.sharing = false;
+        assert!(!window.restore(&call));
+
+        window.starting(true);
+        call.ended = Some(Ended::Left);
+        assert!(!window.restore(&call));
+    }
+
+    #[test]
     fn a_video_follows_only_the_selected_track() {
         let mut snapshot = Snapshot {
             participants: vec![Participant { camera: true, ..person("peer", false) }],
