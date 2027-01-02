@@ -26,6 +26,7 @@ release, and its notes are that version's section here.
 
 ### Fixed
 
+- When Teams moves a call, screen sharing now retries temporary refusals for up to 30 seconds. Late replies to an earlier share request no longer interrupt its replacement.
 - Teams meetings can now receive shared screens at up to 30 fps when the presenter and connection support it.
 - Experimental Google Translate now uses the Google Translate web app’s batch endpoint to avoid redirects from the previous endpoint.
 

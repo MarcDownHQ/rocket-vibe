@@ -1415,7 +1415,16 @@ call in turn, `drive` one of them) and on mobile (`packages/provider-teams/src/r
   again after 0.2 to 1.5 s, then 2, 4, 8 s, then every 10 s, for 90 s; answering Teams' own offer sends it at
   once and starts the waits over, and a change taken back meanwhile sends nothing (DEC-20261231-d2b2e1).
   One that cannot be answered gets `mediaNegotiationFailure` 488 on its
-  `rejection` link.
+  `rejection` link. Each outgoing offer uses a fresh callback ID for its
+  answer and rejection. A new offer from Teams retires both callbacks.
+  The leg's general callback can also carry a reply while an offer is pending.
+  The initial answer can still arrive before pickup (DEC-20270102-4e4b1d).
+- **Media descriptions during a move** (DEC-20270102-4e4b1d). After HTTP 406
+  the controllers retry on the current description link at two-second intervals
+  for up to 30 seconds from the first refused request. A fifth 491 or a
+  permanent refusal stops retries. If the screen has yet to be announced,
+  the share ends and the presenter sees the refusal. Success, a new connection
+  or a change to what is being sent clears the retry state.
 - **Rosters** may hold only what changed: this endpoint missing from one is checked with a keep-alive on the
   call leg, and 404, 406 or 410 there ends the call.
 
