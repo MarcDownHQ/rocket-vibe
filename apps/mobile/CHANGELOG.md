@@ -9,6 +9,7 @@ release, and its notes are that version's section here.
 
 ### Added
 
+- On Android, choose Hold in a one-to-one Teams call when available. Resume keeps your mute and camera choices. Start a new screen share if needed. If Hold fails, the other person cannot hear you until you return to the call.
 - When someone puts you on hold in a one-to-one Teams call, the call shows who did it and stops your screen share. Choose Share again after you resume. In a meeting, a participant on hold is marked in the list and your share continues.
 
 - In a one-to-one call that Teams moves to a media server, the call now tells you when you're the only person left. You can stay connected and wait for someone to rejoin.

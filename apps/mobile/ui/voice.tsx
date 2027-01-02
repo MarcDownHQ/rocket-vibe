@@ -351,6 +351,7 @@ function shareEnd(t: T, notice: ShareNotice): string {
   switch (notice.why) {
     case 'refused': return t('call.screenUnavailable');
     case 'held': return t('voice.shareHeld');
+    case 'localHold': return t('call.shareStoppedForHold');
     case 'taken': return notice.name === null ? t('voice.shareTaken') : t('voice.shareTakenBy', { name: notice.name });
     case 'blank': return t('voice.shareBlank');
     case 'ended': return t('voice.shareEnded');
