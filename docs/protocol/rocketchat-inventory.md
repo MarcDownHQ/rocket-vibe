@@ -2,7 +2,7 @@
 
 Command: `node scripts/inventory-rocketchat.mjs`. Check: add `--check`.
 
-1049 production files scanned; 914 occurrences.
+1050 production files scanned; 914 occurrences.
 Calls with a dynamic first argument remain visible: their resolution is
 recorded in [the parity contract](PARITY.md). The lines are source
 markers at the time of generation. The JSON keeps the scope and all the files.
@@ -914,10 +914,10 @@ markers at the time of generation. The JSON keeps the scope and all the files.
 | [crates/rv-teams/src/auth.rs:2419](../../crates/rv-teams/src/auth.rs#L2419) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/auth.rs:2427](../../crates/rv-teams/src/auth.rs#L2427) | url | /api/v1/suggestions |
 | [crates/rv-teams/src/auth.rs:2585](../../crates/rv-teams/src/auth.rs#L2585) | url | /api/csa |
-| [crates/rv-teams/src/calling.rs:27](../../crates/rv-teams/src/calling.rs#L27) | url | /api/v2/epconv |
-| [crates/rv-teams/src/service.rs:519](../../crates/rv-teams/src/service.rs#L519) | url | /api/v1/suggestions |
-| [crates/rv-teams/src/service.rs:537](../../crates/rv-teams/src/service.rs#L537) | url | /api/v2/query |
-| [crates/rv-teams/src/service.rs:730](../../crates/rv-teams/src/service.rs#L730) | url | /api/csa |
+| [crates/rv-teams/src/calling.rs:29](../../crates/rv-teams/src/calling.rs#L29) | url | /api/v2/epconv |
+| [crates/rv-teams/src/service.rs:520](../../crates/rv-teams/src/service.rs#L520) | url | /api/v1/suggestions |
+| [crates/rv-teams/src/service.rs:538](../../crates/rv-teams/src/service.rs#L538) | url | /api/v2/query |
+| [crates/rv-teams/src/service.rs:731](../../crates/rv-teams/src/service.rs#L731) | url | /api/csa |
 | [packages/provider-api/src/presence.ts:3](../../packages/provider-api/src/presence.ts#L3) | stream | stream-notify-logged |
 | [packages/provider-api/src/sync.ts:156](../../packages/provider-api/src/sync.ts#L156) | stream | stream-room-messages |
 | [packages/provider-api/src/sync.ts:157](../../packages/provider-api/src/sync.ts#L157) | stream | stream-notify-user |

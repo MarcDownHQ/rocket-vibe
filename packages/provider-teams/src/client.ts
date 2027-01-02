@@ -5,7 +5,7 @@
  * says nothing of the session. Mirrors `crates/rv-teams/src/client.rs`.
  */
 
-import { CALL_CLIENT, RELAY_TOKENS } from './calling.ts';
+import { CALL_CLIENT, callingUrl, RELAY_TOKENS } from './calling.ts';
 import { AGGREGATOR, GRAPH, guid, PRESENCE, retryAfter, SPACES, SUBSTRATE, TEAMS_ORIGIN, TeamsError, TEMPLATES, type TeamsRoutes, type TeamsTokens } from './auth.ts';
 import { oneOnOneMembers, SELF_CHAT, isTeamsImage, reactionKey, createdGroupId, peopleRequest, readPositions } from './translate.ts';
 import type { NotesPage } from './notes.ts';
@@ -35,16 +35,7 @@ async function callRequest<T>(limit: number, parent: AbortSignal | undefined, ru
   }
 }
 
-/** A link of Teams' calling service: https on its own hosts only, since the Skype token goes with it. */
-export function callingUrl(raw: string): boolean {
-  try {
-    const url = new URL(raw);
-    const host = url.hostname;
-    return url.protocol === 'https:' && url.username === '' && (host.endsWith('.teams.microsoft.com') || host.endsWith('.skype.com'));
-  } catch {
-    return false;
-  }
-}
+export { callingUrl };
 
 /** A path under a base, its opaque segments (conversation ids) percent-encoded. */
 export function serviceUrl(base: string, segments: readonly string[], query = ''): string {

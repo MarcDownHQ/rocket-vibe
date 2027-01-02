@@ -833,7 +833,7 @@ export type RosterChange = {
   /** The endpoints it is in the call with. */
   endpoints: string[];
 };
-export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null };
+export type LegLinks = { callLeg: string | null; renegotiation: string | null; mediaDescriptions: string | null; channelParameters: string | null; videoControl: string | null; hold: string | null; transfer: string | null };
 export type CallPushEvent =
   | { kind: 'progress'; status: 'ringing' | 'forwarded' | 'voicemail' }
   /**
@@ -924,9 +924,22 @@ const inCall = (endpoint: unknown) => {
   return e?.call !== undefined || e?.lobby === undefined;
 };
 
+/** A link of Teams' calling service: https on its own hosts only, since the Skype token goes with it. */
+export function callingUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname;
+    return url.protocol === 'https:' && url.username === '' && (host.endsWith('.teams.microsoft.com') || host.endsWith('.skype.com'));
+  } catch {
+    return false;
+  }
+}
+
 const httpsOf = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? v : null);
 
-export const NO_LINKS: LegLinks = { callLeg: null, renegotiation: null, mediaDescriptions: null, channelParameters: null, videoControl: null };
+export const NO_LINKS: LegLinks = { callLeg: null, renegotiation: null, mediaDescriptions: null, channelParameters: null, videoControl: null, hold: null, transfer: null };
+
+const controlLink = (url: string | null) => url && callingUrl(url) ? url : null;
 
 /** The links beside a document's content, or in the acknowledgement it answers with. */
 export function legLinksOf(doc: Doc): LegLinks {
@@ -936,6 +949,7 @@ export function legLinksOf(doc: Doc): LegLinks {
   return {
     callLeg: link('callLeg'), renegotiation: link('mediaRenegotiation'), mediaDescriptions: link('updateMediaDescriptions'),
     channelParameters: link('applyChannelParameters'), videoControl: link('controlVideoStreaming'),
+    hold: controlLink(link('hold')), transfer: controlLink(link('transfer')),
   };
 }
 
@@ -944,6 +958,7 @@ export function takeLinks(held: LegLinks, newer: LegLinks): LegLinks {
   return {
     callLeg: newer.callLeg ?? held.callLeg, renegotiation: newer.renegotiation ?? held.renegotiation, mediaDescriptions: newer.mediaDescriptions ?? held.mediaDescriptions,
     channelParameters: newer.channelParameters ?? held.channelParameters, videoControl: newer.videoControl ?? held.videoControl,
+    hold: newer.hold ?? held.hold, transfer: newer.transfer ?? held.transfer,
   };
 }
 
@@ -1123,6 +1138,19 @@ export type Caller = {
 
 const callback = (c: Caller, path: string) => `${c.surl}callAgent/${c.endpoint}/${c.random}/${path}`;
 const fromOf = (c: Caller) => ({ id: c.mri, displayName: c.name, endpointId: c.endpoint, participantId: c.participant, languageId: 'en-us' });
+
+export const holdBody = (c: Caller): Doc => ({
+  hold: { holdType: 'musicOnHold', links: { holdCompletion: callback(c, 'call/holdCompletion/') } },
+});
+
+export const resumeBody = (c: Caller): Doc => ({
+  resume: { links: { resumeCompletion: callback(c, 'call/resumeCompletion/') } },
+});
+
+export function resumeLink(reply: Doc): string | null {
+  const links = (reply.holdResponse as Doc | undefined)?.links as Doc | undefined;
+  return controlLink(httpsOf(links?.resume));
+}
 
 export const ringingBody = (c: Caller): Doc => ({ callProgress: { sender: fromOf(c), status: 'ringing', phrase: 'ringing' } });
 
